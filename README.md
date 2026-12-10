@@ -320,7 +320,7 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 |---|---|
 | Base URL | https://night-watch-3mc4.onrender.com (`GET /health` → 200) |
 | GitHub repository | https://github.com/Jahidul183019/RUET-Hackathon |
-| Deployed commit | Pending verification against the running service |
+| Deployed commit | [`b3739ea`](https://github.com/Jahidul183019/RUET-Hackathon/commit/b3739ea) (the only later commit adds this hash to the README and was not deployed) |
 | Explanation video | https://www.youtube.com/watch?v=3NtgYYjQIAI (also in [`presentation/Video.mp4`](presentation/Video.mp4)) |
 | Slides | [`presentation/night-watch-slides.pdf`](presentation/night-watch-slides.pdf) |
 
