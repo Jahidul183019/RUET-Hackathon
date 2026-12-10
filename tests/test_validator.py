@@ -140,6 +140,8 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(validate(transfer)[1])
         transfer["counterparty"]["first_seen"] = "2024-02-30"
         self.assertEqual("INVALID_FIELD", validate(transfer)[1])
+        transfer["counterparty"]["first_seen"] = "২০২৪-০২-২৮"
+        self.assertEqual("INVALID_FIELD", validate(transfer)[1])
 
         start = event("SESSION_START")
         for key in ("night_start", "night_end", "hold_capacity_per_hour", "gap_timeout_ms", "accounts", "rules"):
@@ -154,9 +156,11 @@ class ValidationTests(unittest.TestCase):
 
     def test_types_enums_dates_and_amount_bounds(self):
         mutations = [
-            ("seq", True), ("seq", 1.0), ("session_id", 1),
+            ("seq", True), ("seq", 1.0), ("seq", 0), ("seq", -3), ("session_id", 1),
             ("ts", "2026-12-10T22:30:00Z"), ("ts", "2026-02-30T22:30:00+06:00"),
+            ("ts", "২০২৬-১২-১০T২২:৩০:০০+06:00"),
             ("received_at", "2026-12-10T22:30:00+06:00 "),
+            ("received_at", "2026-12-10T22:29:59+06:00"),
         ]
         for key, bad in mutations:
             item = event("LOGIN")

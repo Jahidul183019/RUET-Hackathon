@@ -88,18 +88,21 @@ RAILS = {"NPSB", "BEFTN", "RTGS", "INTERNAL"}
 ENTRY_MODES = {"ONLINE", "POS"}
 VERDICTS = {"FRAUD", "LEGIT"}
 MONEY_TYPES = {"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY", "SALARY_CREDIT", "REMITTANCE_IN"}
-TIMESTAMP_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00\Z")
-DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
+TIMESTAMP_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+06:00\Z")
+DATE_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not TIMESTAMP_RE.fullmatch(value):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S+06:00")
+    except ValueError:
+        return None
 
 
 def _is_timestamp(value: Any) -> bool:
-    if not isinstance(value, str) or not TIMESTAMP_RE.fullmatch(value):
-        return False
-    try:
-        datetime.strptime(value, "%Y-%m-%dT%H:%M:%S+06:00")
-        return True
-    except ValueError:
-        return False
+    return _parse_timestamp(value) is not None
 
 
 def _is_date(value: Any) -> bool:
@@ -188,9 +191,11 @@ def _valid_block(value: Any, fields: Mapping[str, str]) -> bool:
 
 
 def _valid_event_fields(event: dict[str, Any], event_type: str) -> bool:
-    if not isinstance(event.get("session_id"), str) or type(event.get("seq")) is not int:
+    if not isinstance(event.get("session_id"), str) or type(event.get("seq")) is not int or event["seq"] < 1:
         return False
-    if not isinstance(event.get("type"), str) or not _is_timestamp(event.get("ts")) or not _is_timestamp(event.get("received_at")):
+    event_ts = _parse_timestamp(event.get("ts"))
+    received_at = _parse_timestamp(event.get("received_at"))
+    if not isinstance(event.get("type"), str) or event_ts is None or received_at is None or received_at < event_ts:
         return False
 
     if event_type in {"LOGIN", "SIM_SWAP", "DEVICE_CHANGE", "PASSWORD_RESET", "BENEFICIARY_ADD", "TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY", "SALARY_CREDIT", "REMITTANCE_IN"}:
