@@ -73,6 +73,16 @@ from app.engine import MONEY_EVENTS, MONEY_OUT
 
 logger = logging.getLogger("night_watch.sequencer")
 
+# Busy-night grace for the gap timeout. Under a large burst, a small instance
+# takes in requests slower than they are sent, so an event that was sent on time
+# can reach us after its gap timeout. If this night received a request within
+# GAP_QUIET_S when the timeout fires, its events are still coming in: wait until
+# it has been quiet that long, by at most GAP_GRACE_S beyond the gap timeout.
+# The spec sends a late copy of a dropped event at least 4 s after its slot was
+# given up, so this grace can never let a real late copy in.
+GAP_QUIET_S = 0.3
+GAP_GRACE_S = 1.5
+
 
 def _balance(night: Any, event: dict) -> Optional[int]:
     acct = getattr(night, "accounts", {}).get(event.get("account_id"))
@@ -126,9 +136,12 @@ class Session:
         self.pump_task: Optional[asyncio.Task] = None
         self.gap_timer: Optional[asyncio.TimerHandle] = None
         self.gap_timer_for: Optional[int] = None  # the frontier the live timer watches
+        self.gap_started = 0.0                   # loop time the live gap timer was armed
+        self.last_arrival = 0.0                  # loop time of this night's latest request
 
     async def handle(self, event: dict) -> tuple[int, dict]:
         seq = event["seq"]
+        self.last_arrival = asyncio.get_running_loop().time()
         async with self.lock:
             # Duplicate of an already-processed seq.
             if seq in self.processed:
@@ -215,6 +228,7 @@ class Session:
             loop = asyncio.get_running_loop()
             self.gap_timer = loop.call_later(delay, self._fire_gap, self.next_seq)
             self.gap_timer_for = self.next_seq
+            self.gap_started = loop.time()
         else:
             if self.gap_timer is not None:
                 self.gap_timer.cancel()
@@ -228,6 +242,16 @@ class Session:
         async with self.lock:
             # Ignore a stale fire: the frontier moved, or a newer timer owns it.
             if self.gap_timer_for != frontier or self.next_seq != frontier:
+                return
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            quiet_for = now - self.last_arrival
+            give_up_by = self.gap_started + getattr(self.night, "gap_timeout_ms", 1500) / 1000.0 + GAP_GRACE_S
+            if quiet_for < GAP_QUIET_S and now < give_up_by:
+                # This night's events are still arriving (a burst being taken in):
+                # check again once it has been quiet for GAP_QUIET_S.
+                delay = min(GAP_QUIET_S - quiet_for, give_up_by - now)
+                self.gap_timer = loop.call_later(delay, self._fire_gap, frontier)
                 return
             self.gap_timer = None
             self.gap_timer_for = None

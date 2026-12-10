@@ -439,12 +439,49 @@ async def failed_update_keeps_ruleset():
         f"{s2} {b3['decision']} {b3['matched_rules']}")
 
 
+async def busy_night_grace():
+    """Under a burst, an on-time event can reach us after the gap timeout while the
+    night's other events are still arriving: it must be processed, not given up."""
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+
+    async def at(delay, e):
+        await asyncio.sleep(delay)
+        return await m.handle(e)
+
+    sends = [at(0.0, tr(3))] + [at(0.15 * (i - 3), tr(i)) for i in range(4, 19)] + [at(2.1, tr(2))]
+    res = await asyncio.gather(*sends)
+    by_seq = {r_seq: r for r_seq, r in zip([3] + list(range(4, 19)) + [2], res)}
+    ok = all(by_seq[s][0] == 200 and by_seq[s][1]["balance_after"] == 100000 - 1000 * (s - 1) for s in range(2, 19))
+    rep("busy night: an event arriving 2.1 s late while the night is still receiving events is processed",
+        ok, f"seq 2 -> {by_seq[2][0]} {by_seq[2][1].get('error', by_seq[2][1].get('balance_after'))}")
+
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    stop = False
+
+    async def keep_busy():  # duplicates of seq 1 every 0.15 s: the night never goes quiet
+        while not stop:
+            await m.handle(ev(1, "SESSION_START", config=cfg()))
+            await asyncio.sleep(0.15)
+    busy = asyncio.create_task(keep_busy())
+    t0 = loop.time()
+    s3, _ = await m.handle(tr(3))                     # seq 2 never comes
+    waited = loop.time() - t0
+    stop = True
+    await busy
+    rep("busy night: the gap wait is capped at gap timeout + 1.5 s", s3 == 200 and 2.9 <= waited <= 3.3,
+        f"{waited:.2f}s")
+
+
 async def main():
     cases = [hold_capacity, compile_failure, missing_envelope, gap_timer_reset, cancelled_request, invalid_start,
              rush, drop_and_stale, duplicates, isolation, verdicts, engine_error, freeze_flow, insufficient_funds,
              internal_approve, hold_capacity_hours, verdict_no_effect, duplicate_during_compile,
              gap_before_rules_update, failed_prefetch_not_retried, engine_error_money_in,
-             failed_update_keeps_ruleset]
+             failed_update_keeps_ruleset, busy_night_grace]
     if "--llm" in sys.argv:
         import tests.test_compiler  # noqa: F401  loads .env.local
         cases.append(night0)

@@ -129,7 +129,7 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 ## Safeguards
 
 - **Isolation:** each `session_id` has its own state, lock, queue and worker task. Nights never share balances, history or rules.
-- **Ordering:** events are processed strictly in seq order. A gap starts one `gap_timeout_ms` timer; when it fires, the missing seqs are given up and the queue drains in order.
+- **Ordering:** events are processed strictly in seq order. A gap starts one `gap_timeout_ms` timer; when it fires, the missing seqs are given up and the queue drains in order. If the night is still receiving events when the timer fires (a burst the server is still taking in), it waits for 0.3 s of quiet, by at most 1.5 s more.
 - **No overspending:** all processing of a night happens under its lock, so concurrent withdrawals on one account are applied one at a time against the available balance.
 - **Ledger:** available balance = opening − approved debits − open holds + credits. Money in is always credited, even into a frozen account. An INTERNAL transfer credits the receiver when approved, or on a LEGIT verdict if held.
 - **Hold capacity** is counted per Dhaka (date, hour) of the held event, used only by final HOLDs, and never returned within the hour.
@@ -143,6 +143,7 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 2. **Duplicates:** two deliveries are the same event if everything except `received_at` is equal.
 3. **A rule that fails to compile:** it is left out and the rest of the ruleset is used; `422` only if nothing compiled.
 4. **`received_at` earlier than `ts`:** rejected as `400 INVALID_FIELD` (the spec says it is never earlier).
+5. **Gap timeout during a burst:** under a large burst a small instance takes requests in more slowly than they are sent, so an event sent on time can reach the service after its gap timeout. If the night received a request in the last 0.3 s when the timeout fires, the service waits until it has been quiet for 0.3 s, by at most 1.5 s more. A real late copy comes at least 4 s after its slot was given up (Problem Statement §6.2), so it is still answered `409 STALE_SEQ`.
 
 ## Feature status
 
@@ -153,7 +154,7 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 | Concurrency, isolation (§6, §12) | **Implemented**: one lock and one worker task per night; tested with 30 concurrent requests on one account and parallel nights with the same account ids |
 | Ledger, consequences (§10) | **Implemented**: 7-step pipeline, holds and reserves, hold capacity per Dhaka hour, freezes, analyst verdicts (release, capture, INTERNAL credit, confirmed fraud) |
 | Facts and features (Rule Language §1.5–1.6, §2) | **Implemented**: all 8 built-in facts and every `f.*` keyword in the table, inclusive windows, `+current` only where the table says so, missing vs 0 as defined |
-| Rule engine (Rule Language §1.2–1.4) | **Implemented**: priority then id order, disabled rules skipped, stop, all 11 operators with strict typing, NFC + case-folded `contains_any`, `facts` echo of every fact an enabled rule reads |
+| Rule engine (Rule Language §1.2–1.4) | **Implemented**: priority then id order, disabled rules skipped, stop, all 10 operators with strict typing, NFC + case-folded `contains_any`, `facts` echo of every fact an enabled rule reads |
 | Rule compiler (Rule Language §1.7–1.8) | **Implemented**: LLM with checks, outcome-word override, cache, compile on arrival, provider fallback, `422` rules |
 
 ## Hosting
@@ -203,7 +204,7 @@ Measured on 10 December 2026. Offline suites replace the LLM with stubs and run 
 
 | Suite | Result |
 |---|---|
-| `tests.test_pipeline`: sequencer and engine (gaps, duplicates, holds, freezes, timeouts, 422) | **31 / 31** |
+| `tests.test_pipeline`: sequencer and engine (gaps, busy-night grace, duplicates, holds, freezes, timeouts, 422) | **33 / 33** |
 | `tests.test_http`: the whole app over HTTP with a stub compiler | **13 / 13** |
 | `tests.test_requirements`: spec rules (rule order, disabled rules, response shapes, verdicts, ...) | **19 / 19** |
 | `tests.test_builtins`: built-in facts, incl. 400 random nights against a reference model | **34,838 checks passed** |
@@ -212,6 +213,7 @@ Measured on 10 December 2026. Offline suites replace the LLM with stubs and run 
 | Night 0 replay on the live URL, real compiler | **7 / 7 deliveries match** |
 | Live differential test: 40 rule texts (26 team cases + 14 unseen wordings) compiled by the live service vs the expected compiled rules, 120 nights | **8,640 / 8,640 responses identical** |
 | Live combined ruleset: all 40 rules in one night, HOLD default, priority ties, disabled rules | **288 / 288 identical** |
+| Live burst test (`tests.torture`): every night gets a rush of 30 transfers sent at the same moment, duplicates, three 400s, a dropped seq and an out-of-order wave; 1 night (30 at once) and 2 nights (60 at once) | **all checks passed**, slowest 2.2 s |
 | Live robustness: 30 concurrent requests on one account, duplicates, out-of-order wave, gap → `STALE_SEQ`, every 400 code, isolation, hold capacity, verdicts, lost seq before a fresh compile | **30 / 30** |
 
 ```bash
@@ -256,7 +258,7 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 |---|---|
 | `app/main.py` | FastAPI app: `/health`, `/decide`, safety timeout, JSON error handler, startup warm-up |
 | `app/validator.py` | Request validation → 400 codes |
-| `app/sequencer.py` | Per-night ordering, duplicates, gap timeout, isolation |
+| `app/sequencer.py` | Per-night ordering, duplicates, gap timeout (with busy-night grace), isolation |
 | `app/engine.py` | Money pipeline, ledger, holds, freezes, verdicts |
 | `app/features.py` | Built-in facts and `f.*` features |
 | `app/evaluator.py` | Compiled-rule evaluator |
