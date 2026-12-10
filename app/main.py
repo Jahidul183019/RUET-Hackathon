@@ -17,7 +17,6 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import compiler, evaluator, features
 from app.engine import NightState
@@ -40,19 +39,18 @@ SAFE_RESPONSE = {
 }
 
 
-class JsonErrorMiddleware(BaseHTTPMiddleware):
-    """Keep unexpected application errors from escaping as HTML/500 responses."""
-
-    async def dispatch(self, request: Request, call_next):
-        try:
-            return await call_next(request)
-        except Exception:
-            logger.exception("Unhandled HTTP error while handling %s %s", request.method, request.url.path)
-            return JSONResponse(SAFE_RESPONSE, status_code=200)
-
-
 app = FastAPI(title="Night Watch")
-app.add_middleware(JsonErrorMiddleware)
+
+# No per-request access log: on a small instance it is a noticeable share of
+# the CPU each request costs. Errors and compile results are still logged.
+logging.getLogger("uvicorn.access").disabled = True
+
+
+@app.exception_handler(Exception)
+async def json_error(request: Request, exc: Exception) -> JSONResponse:
+    """Keep unexpected errors outside /decide from escaping as HTML/500 responses."""
+    logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(SAFE_RESPONSE, status_code=200)
 
 
 def make_night() -> NightState:
@@ -99,4 +97,7 @@ async def decide(request: Request) -> JSONResponse:
         return JSONResponse(body, status_code=status_code)
     except TimeoutError:
         logger.error("/decide processing exceeded %.1f seconds", DECIDE_TIMEOUT_SECONDS)
+        return JSONResponse(SAFE_RESPONSE, status_code=200)
+    except Exception:  # noqa: BLE001 - never a 500: answer with JSON and keep serving
+        logger.exception("Unhandled error in /decide")
         return JSONResponse(SAFE_RESPONSE, status_code=200)

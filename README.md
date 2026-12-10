@@ -126,6 +126,12 @@ python -m tests.replay                                         # http://127.0.0.
 python -m tests.replay https://night-watch-3mc4.onrender.com   # the live service
 ```
 
+Burst test against a running server: several nights at once, a rush of 30 transfers per night sent at the same moment, duplicates, invalid events, a dropped event and an out-of-order wave. Every answer is checked, along with the 8-second limit:
+
+```bash
+python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
+```
+
 ## Deployment
 
 The service runs on Render (free plan, Singapore region), defined in `render.yaml`. Render deploys every push to `main`. Render builds with `pip install -r requirements.txt` and starts the Uvicorn command above, with `/health` as the health check. API keys are set as Render environment variables, never in the repository. An UptimeRobot monitor calls `/health` every 5 minutes so the free instance does not go to sleep.
