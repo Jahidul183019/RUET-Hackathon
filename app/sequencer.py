@@ -29,37 +29,12 @@ Design
   on the lock, then finds the stored answer -- "duplicate during compilation
   waits for the same result".
 
-Integration contract (app/main.py, for A)
------------------------------------------
-    from app.engine import NightState
-    from app.sequencer import SessionManager
-
-    def make_night():
-        return NightState(features.compute_facts, evaluator.evaluate,
-                          compiler.compile_ruleset)
-    manager = SessionManager(make_night, validate=validator.validate)
-
-    @app.post("/decide")
-    async def decide(request: Request):
-        raw = await request.body()
-        try:
-            event = json.loads(raw)
-        except Exception:
-            return JSONResponse({"error": "MALFORMED_JSON"}, status_code=400)
-        if not isinstance(event, dict):
-            return JSONResponse({"error": "MALFORMED_JSON"}, status_code=400)
-        status, body = await manager.handle(event)
-        return JSONResponse(body, status_code=status)
-
-main.py must still SHIELD or not cancel in a way that tears down shared
-state; this module is built so that even if the request is cancelled, the
-pump keeps the night consistent.
-
-`validate(event, night)` is the optional structural validator (section 2,
-owner A); it returns a 400 error-code string, or None if the event is well
-formed.  `night` may be None for the first event of a not-yet-created
-session.  The two session-aware checks a stateless validator cannot do
-(UNKNOWN_SESSION, UNKNOWN_ACCOUNT) are done here.
+How it is used
+--------------
+app/main.py validates every request with `validator.parse_and_validate`
+first, then calls `SessionManager(make_night).handle(event)`.  This module
+adds the two checks that need the night's state: UNKNOWN_SESSION and
+UNKNOWN_ACCOUNT (including an INTERNAL transfer's receiving account).
 """
 
 from __future__ import annotations

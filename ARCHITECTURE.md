@@ -4,7 +4,7 @@ How the service is built: the modules, how one request flows through them, how a
 
 ## 1. Overview
 
-One Python process (FastAPI on Uvicorn, one worker, asyncio) holds every night in memory. A request passes through four layers. Only the compiler talks to an LLM, and only for SESSION_START and RULES_UPDATE.
+One Python process (FastAPI on Uvicorn, one worker, asyncio) holds every night in memory. A request passes through four layers. Only the compiler talks to an LLM: for SESSION_START and RULES_UPDATE, and once at startup to warm up the connections (§6).
 
 ```mermaid
 flowchart TD
@@ -29,7 +29,7 @@ flowchart TD
 | `engine.py` | One night's money: ledger, the 7-step pipeline, hold capacity, freezes, analyst verdicts | Import the compiler, features or evaluator (they are injected) |
 | `features.py` | The value of any keyword for the current event, from the night's history | Decide anything |
 | `evaluator.py` | Run compiled rules on those values: matches, decision, reasons, freeze, `facts` | Call an LLM |
-| `compiler.py`, `compiler_prompt.py`, `keywords.py` | English rule → compiled rule, checked against the keyword table | Run at any event other than SESSION_START / RULES_UPDATE |
+| `compiler.py`, `compiler_prompt.py`, `keywords.py` | English rule → compiled rule, checked against the keyword table | Run at any event other than SESSION_START / RULES_UPDATE (it also runs once at startup, for the warm-up) |
 
 The engine receives `compute_facts`, `evaluate` and `compile_ruleset` as plain functions (`main.make_night`). That kept the four parts independent while four people built them in parallel, and lets every test swap the LLM for a stub.
 
@@ -37,7 +37,7 @@ The engine receives `compute_facts`, `evaluate` and `compile_ruleset` as plain f
 
 1. **`main.decide`** reads the raw body. FastAPI's own validation is not used, so the service chooses every status code itself. Everything below runs inside a 7.5 s timeout, under the grader's 8 s limit. Any error is caught and answered with JSON, never a 500.
 2. **`validator.parse_and_validate`** parses the JSON and checks it against the schema of its type (Problem Statement §7). The first problem found gives a `400`. A `400` changes nothing and does not use its seq.
-3. **`SessionManager.handle`** finds the night by `session_id`. Only a SESSION_START may create one. For money events it checks the account against `config.accounts`.
+3. **`SessionManager.handle`** finds the night by `session_id`. Only a SESSION_START may create one. For money events it checks the account against `config.accounts`, and for an INTERNAL transfer also the receiving account (`counterparty.account_id`); either one missing gives `400 UNKNOWN_ACCOUNT`.
 4. **`Session.handle`**, under the night's lock:
    - seq already answered → the stored answer if the payload matches (ignoring `received_at`), else `409 PAYLOAD_MISMATCH`;
    - seq given up, or behind the frontier → `409 STALE_SEQ`;
@@ -70,6 +70,7 @@ sequenceDiagram
 - **A timeout never corrupts a night.** The pump is its own task, and requests await their Future through `asyncio.shield`. If a request times out, only its reply is abandoned: the event is still processed and stored, and a duplicate gets that stored answer.
 - **Gap timeout.** One timer watches the current frontier (the first missing seq). When it fires, every missing seq up to the smallest queued one is given up, and the queue drains. A newly exposed gap gets a fresh full timeout.
 - **Busy-night grace.** Under a large burst, a small instance takes requests in more slowly than they are sent, so an event sent on time can reach us after its gap timeout. If the night received a request in the last 0.3 s when the timer fires, the timer waits until the night has been quiet for 0.3 s, by at most 1.5 s more. A real late copy comes at least 4 s after its slot was given up (§6.2), so it is still answered `STALE_SEQ`.
+- **An engine error never stops a night.** If `NightState.process` raises on one event (a bug on our side), the pump logs it, stores a safe answer under that seq and carries on with the next one: money out gets `DECLINE` with no money moved, money in is credited once (not again if the engine had already credited it before failing), and every other event gets the plain ACK. That event is not added to the night's history, so later features do not count it.
 - **Duplicates** of an answered seq get the stored answer exactly, even after the rules have changed. A duplicate that arrives while its original is still compiling waits for the same answer.
 - **Isolation.** Each `session_id` has its own `Session` and `NightState`. Nothing is shared between nights except the compiler's cache of compiled rule texts.
 
@@ -82,7 +83,7 @@ Every valid, new money event (Problem Statement §10.2):
 | 1. Money in | SALARY_CREDIT / REMITTANCE_IN: credit, `APPROVE ["NONE"]`, no rules, even into a frozen account |
 | 2. Frozen | Account frozen → `DECLINE ["ACCOUNT_FROZEN"]` |
 | 3. Funds | Available balance < amount → `DECLINE ["INSUFFICIENT_FUNDS"]` |
-| 4. Rules | `compute_facts` + `evaluate` on the live ruleset (or the default if none compiled) |
+| 4. Rules | `compute_facts` + `evaluate` on the live ruleset. With no compiled ruleset (the SESSION_START got a `422`), the ruleset's default decision and reason are used, `matched_rules` is `[]` and `facts` is `{}`. The night still has its config and accounts, because they are set before compiling |
 | 5. Hold capacity | HOLD with this Dhaka (date, hour) full → `APPROVE ["HOLD_CAPACITY_EXCEEDED"]`, matched rules kept |
 | 6. Freeze | Final DECLINE and a matched DECLINE rule has `freeze` → FREEZE action, account frozen for the night |
 | 7. Apply and store | APPROVE debits (and credits an INTERNAL receiver), HOLD reserves, DECLINE changes nothing; `balance_after` |
@@ -110,7 +111,7 @@ Non-money events answer ACK. An ANALYST_VERDICT on an open hold releases it (FRA
   - The 8 built-in facts are computed from the event, the ledger and the confirmed-fraud set.
   - `f.*` features come from one table (`features.FEATURES`): event types, key, window, filter, whether the current event counts, and the value when nothing counts. A test asserts the table has exactly the keywords of the Rule Language.
 - **Windows** are `[t − W, t]` on `ts`, both ends included. Only events with the same value at the feature's key count; if the current event has no value there, the feature is missing.
-- **`evaluate`** walks the rules in (priority, id) order. Leaves are strictly typed (a boolean is never a number), and a missing or wrong-type fact makes every operator false except `is_missing`. A matching stop rule ends the walk. The most severe matched decision wins; reasons are listed in order without duplicates; `facts` holds every built-in fact and feature any enabled rule reads, null when missing.
+- **`evaluate`** walks the rules in (priority, id) order. Leaves are strictly typed (a boolean is never a number), and a missing or wrong-type fact makes every operator false except `is_missing`. A matching stop rule ends the walk. The most severe matched decision wins; reasons are listed in evaluation order without duplicates, leaving out `NONE` when any other reason is present (`["NONE"]` only when every matched reason is `NONE`); no match gives the default decision with `[default.reason]`; `facts` holds every built-in fact and feature any enabled rule reads, null when missing.
 
 ## 6. The rule compiler
 
