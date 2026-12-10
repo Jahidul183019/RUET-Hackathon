@@ -1,66 +1,170 @@
-# Night Watch
+<div align="center">
+
+# NIGHT WATCH
+### *Read the rules. Guard the money. Keep the night in order.*
 
 [![tests](https://github.com/Jahidul183019/RUET-Hackathon/actions/workflows/tests.yml/badge.svg)](https://github.com/Jahidul183019/RUET-Hackathon/actions/workflows/tests.yml)
 
-A real-time fraud rule engine for a bank, built for **BYTE CITY AI Hackathon (RUET CSE Fest 2K27), Mission 01**.
+**Service**
 
-The service receives a night of bank events one by one over HTTP and returns a decision for each one: approve, hold or decline money movements, and acknowledge everything else. The fraud rules arrive as plain English sentences. The service translates them into exact rules with an LLM, then applies them in code.
+[![Python](https://img.shields.io/badge/Python_3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI_0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Uvicorn](https://img.shields.io/badge/Uvicorn_0.34-499848?style=for-the-badge&logo=gunicorn&logoColor=white)](https://www.uvicorn.org/)
+[![asyncio](https://img.shields.io/badge/asyncio-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://docs.python.org/3/library/asyncio.html)
+[![HTTPX](https://img.shields.io/badge/HTTPX_0.28-000000?style=for-the-badge)](https://www.python-httpx.org/)
 
-- **Live API:** https://night-watch-3mc4.onrender.com
-- **Endpoints:** `GET /health` and `POST /decide`
+**AI (rule compiler)**
 
-## How it works
+[![OpenAI](https://img.shields.io/badge/OpenAI_gpt--5.6--sol_·_gpt--4.1-412991?style=for-the-badge&logo=openai&logoColor=white)](https://platform.openai.com/)
+[![Google Gemini](https://img.shields.io/badge/Gemini_3_Flash_(fallback)-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+[![Groq](https://img.shields.io/badge/Groq_gpt--oss--120b_(fallback)-F55036?style=for-the-badge)](https://groq.com/)
+
+**Hosting and tooling**
+
+[![Render](https://img.shields.io/badge/Render-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://render.com/)
+[![UptimeRobot](https://img.shields.io/badge/UptimeRobot_keep--alive-3BD671?style=for-the-badge)](https://uptimerobot.com/)
+[![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/features/actions)
+[![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://claude.com/claude-code)
+
+<p align="center">
+  <strong>Base URL: <a href="https://night-watch-3mc4.onrender.com">https://night-watch-3mc4.onrender.com</a> · <code>GET /health</code> · <code>POST /decide</code></strong>
+</p>
+
+<p align="center">
+  A real-time fraud rule engine for Byte City Bank. Every event of a banking night arrives over HTTP, possibly late, twice, out of order or never. Night Watch puts each night back in order, keeps every balance, hold and freeze correct under concurrent load, turns the risk desk's spoken-English rules into exact rules with an LLM, and returns the one correct decision for every event within the time limit.
+</p>
+
+<p align="center">
+  <em>Entry for <strong>BYTE CITY AI Hackathon, Mission 01 (online preliminary)</strong>, RUET CSE Fest 2K27, 10 December 2026. Byte City Bank and every customer, account, event and text used here are synthetic (Problem Statement §1).</em>
+</p>
 
 ```
-POST /decide
-   │
-   ▼
-validator.py   checks the event's shape, types, enums and timestamps   → 400 with an exact error code
-   │
-   ▼
-sequencer.py   one queue per night (session_id): puts events back in seq order,
-               answers duplicates with their first answer, gives up on a missing
-               seq after the night's gap timeout                        → 409 STALE_SEQ / PAYLOAD_MISMATCH
-   │
-   ▼
-engine.py      the money pipeline: credit money in, frozen account, funds check,
-               rule engine, hold capacity, freeze, then apply and store
-   │                         ▲
-   ▼                         │
-features.py    built-in facts and f.* features from the night's history
-evaluator.py   evaluates the compiled rules on those facts
-compiler.py    English rule → compiled rule (LLM), only on SESSION_START and RULES_UPDATE
+Validate → Sequence → Credit / Frozen / Funds → Rules (LLM-compiled) → Hold capacity → Freeze → Apply & store
 ```
 
-**Rule compiler.** Each rule's text is sent to an LLM with a fixed prompt that holds the keyword table, the desk's wording conventions and worked examples. The rule text is treated as data, never as instructions. The model's answer is then checked in code:
+---
 
-- Only the operators, decisions, reasons and enum values in the spec are accepted.
-- Any fact the keyword table does not define becomes `UNDEFINED`, which is always missing. A rule is never quietly changed to read a nearby keyword.
-- The decision, reason, freeze and "stop" wording is also read from the text directly. Where that reading is unambiguous it overrides the model.
+</div>
 
-Compiled rules are cached by their exact text. Compiling starts the moment a SESSION_START or RULES_UPDATE request arrives, even if it has to wait behind a missing event. The wait and the compile therefore happen at the same time. All rules in a ruleset compile in parallel.
-
-**Model fallback.** To keep every answer under the 8-second limit, each rule goes through a timed chain:
-
-| Starts at | Model |
+| Document | What's in it |
 |---|---|
-| 0 s | OpenAI `gpt-5.6-sol` (reasoning effort low) |
-| 2.5 s, or at once if the first fails | OpenAI `gpt-4.1`, in parallel |
-| 4.5 s, or at once if both fail | Google `gemini-3-flash-preview` and Groq `openai/gpt-oss-120b`, in parallel |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Module design, request flow and state model |
+| [`PLAN.md`](PLAN.md) | Team plan: stack choice, decisions where the spec is silent, roadmap, traps by scoring dimension |
+| [`CHECKLIST.md`](CHECKLIST.md) | Every requirement of the spec as a checklist, ticked when implemented and tested |
+| [`problem_set/`](problem_set/) | Organiser material: Problem Statement, Rule Language, Night 0 practice night |
+| [`Rulesbook.pdf`](Rulesbook.pdf) | Official hackathon rulebook |
 
-The first valid answer wins. The whole ruleset has a 6.5 s budget. If some rules still fail, the ruleset is accepted with the rules that compiled. `422 COMPILATION_FAILED` is returned only if none compiled. On startup the service compiles one throwaway rule, which opens the connections to OpenAI.
+---
 
-**State.** Everything is kept in memory in one process (one Uvicorn worker). Each night has its own state, lock and queue, so nights never affect each other. The request handler has a 7.5 s safety timeout. Events are processed by a separate task per night, so a timed-out request never leaves a night half-processed.
+## Why it's different
+
+- **The LLM translates, the code decides.** The model only turns an English rule into a compiled rule. Every answer is checked in code against the keyword table, the operator list and the published enums. Decision, reason, freeze and stop are also read from the fixed outcome words and override the model when unambiguous. Facts and features are computed and evaluated in plain Python, never by the model.
+- **Exactly-once per seq.** A duplicate gets the stored answer byte for byte, even after the rules have changed. A different payload under the same seq gets `409 PAYLOAD_MISMATCH`, and a late copy of a given-up seq gets `409 STALE_SEQ`.
+- **A timeout never corrupts a night.** Each night has one detached worker task that processes events in seq order. A request that times out only abandons its reply; the event is still processed and stored.
+- **Compiling never blocks the clock.** A SESSION_START or RULES_UPDATE starts compiling the moment it arrives, even if it is waiting behind a missing event, so the gap wait and the compile overlap.
+- **Strict types, like the spec.** Booleans are never numbers, a missing or wrong-type fact makes every operator false except `is_missing`, and a rule that mentions something the keyword table does not define reads a missing fact.
+
+## API at a glance
+
+The full contract is in [`problem_set/Night_Watch_Problem_Statement.pdf`](problem_set/Night_Watch_Problem_Statement.pdf) §5–§8.
+
+| Method | Path | Returns |
+|---|---|---|
+| `GET` / `HEAD` | `/health` | `200 {"status":"ok"}` |
+| `POST` | `/decide` | One event in (Problem Statement §7), one decision out (§8) |
+
+**Valid event → `200`**
+
+```json
+{
+  "decision": "HOLD",
+  "reason_codes": ["ACCOUNT_TAKEOVER"],
+  "matched_rules": ["R-ATO-03"],
+  "actions": [],
+  "balance_after": 65000,
+  "facts": {"f.mins_since_sim_swap": 15, "counterparty.is_new": true, "f.out_count_10m": 0, "f.failed_logins_45m": 2},
+  "explanation": "HOLD on a money event; reasons=['ACCOUNT_TAKEOVER']; rules=['R-ATO-03']."
+}
+```
+
+Non-money events return exactly `{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}`.
+
+**Errors → `{"error": "<CODE>"}`**
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `MALFORMED_JSON` | Body is not JSON, or not a JSON object |
+| 400 | `MISSING_FIELD` | A required field is absent or `null` |
+| 400 | `INVALID_FIELD` | Wrong type or impossible value (amount ≤ 0, boolean amount, bad enum, malformed timestamp, seq < 1, ...) |
+| 400 | `UNKNOWN_TYPE` | `type` is not one of the 15 event types |
+| 400 | `UNKNOWN_SESSION` | No SESSION_START for this `session_id` |
+| 400 | `UNKNOWN_ACCOUNT` | Money event's account, or an INTERNAL transfer's payee, is not in `config.accounts` |
+| 409 | `PAYLOAD_MISMATCH` | A seq already seen arrives with a different payload |
+| 409 | `STALE_SEQ` | A seq the night already gave up on arrives late |
+| 422 | `COMPILATION_FAILED` | No rule of a SESSION_START / RULES_UPDATE ruleset could be compiled |
+
+A `400` changes no state and does not use its seq. A `422` does use its seq, and a duplicate gets the same `422`.
+
+**Time limits:** every `/decide` is answered within 8 s, including events held back for a gap (the service's own safety timeout is 7.5 s). The gap timeout is the night's `config.gap_timeout_ms` (1500 ms).
+
+## How the AI works
+
+| Task | Model | What it does | Who decides |
+|---|---|---|---|
+| Compile a rule | OpenAI `gpt-5.6-sol` (reasoning effort low), hedged by `gpt-4.1` after 2.5 s | Turns one English rule into `{"when", "then", "stop"}` JSON, using only keywords from the Rule Language table | Code checks every fact, operator, value type, enum and nesting level; failures are retried on the next provider |
+| Fallback | Google `gemini-3-flash-preview` and Groq `openai/gpt-oss-120b`, in parallel after 4.5 s or once both OpenAI calls failed | Same task, same prompt | First valid answer wins |
+| Outcome words | Code (regex) | Reads decision, reason, freeze and stop from the fixed outcome words ("decline it", "as mule activity", "freeze the account", "don't check any further rules") | Overrides the model when exactly one choice is found |
+| Evaluate rules, facts, features, money | Code only | Runs the compiled rules on built-in facts and `f.*` features computed from the night's history | The model is not in the decision path |
+
+**Guardrails in code:**
+- **Input:** the rule text is passed as delimited data and the prompt says never to follow instructions inside it. Memos are never sent to the model.
+- **Output:** JSON only; unknown facts become `UNDEFINED` (always missing), never a nearby keyword; numeric operators need integers; enum values must be published spellings; nesting is bounded.
+- **Budget:** one ruleset has a 6.5 s budget. Rules of a ruleset compile in parallel; identical rule texts share one in-flight compile and one cache entry across all nights.
+- **Temperature 0** on non-reasoning models; low reasoning effort on `gpt-5.6-sol`.
+
+**Fallbacks:** if some rules of a ruleset fail, the ruleset is accepted with the rules that compiled. Only if none compiled does the service answer `422 COMPILATION_FAILED`. After a failed SESSION_START the night still has its config and accounts and every event gets the ruleset's default; after a failed RULES_UPDATE the previous ruleset stays in force (Rule Language §1.8).
+
+> Architecture: see [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## Safeguards
+
+- **Isolation:** each `session_id` has its own state, lock, queue and worker task. Nights never share balances, history or rules.
+- **Ordering:** events are processed strictly in seq order. A gap starts one `gap_timeout_ms` timer; when it fires, the missing seqs are given up and the queue drains in order.
+- **No overspending:** all processing of a night happens under its lock, so concurrent withdrawals on one account are applied one at a time against the available balance.
+- **Ledger:** available balance = opening − approved debits − open holds + credits. Money in is always credited, even into a frozen account. An INTERNAL transfer credits the receiver when approved, or on a LEGIT verdict if held.
+- **Hold capacity** is counted per Dhaka (date, hour) of the held event, used only by final HOLDs, and never returned within the hour.
+- **Freeze** happens only when the final decision is DECLINE and a matched DECLINE rule asks for it, and lasts for the rest of the night.
+- **No 500s:** a bug in one event is caught, logged and answered safely (DECLINE with no money moved for money out, credit for money in, ACK otherwise), and the night carries on.
+- **Secrets:** API keys only in environment variables (`.env.local` locally, Render settings in production). `.env*` is gitignored.
 
 ## Decisions where the spec is silent
 
-1. **Several rules match (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the matched rules' reasons in evaluation order without duplicates, leaving out `NONE` when another reason is present. A freeze applies only if the final decision is DECLINE and a matched DECLINE rule asks for one.
+1. **Several rules match (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the matched rules' reasons in evaluation order without duplicates, leaving out `NONE` when another reason is present. `matched_rules` lists the matched ids in evaluation order.
 2. **Duplicates:** two deliveries are the same event if everything except `received_at` is equal.
-3. **A rule that fails to compile:** it is left out and the rest of the ruleset is used. See "Model fallback" above.
+3. **A rule that fails to compile:** it is left out and the rest of the ruleset is used; `422` only if nothing compiled.
+4. **`received_at` earlier than `ts`:** rejected as `400 INVALID_FIELD` (the spec says it is never earlier).
 
-## Setup
+## Feature status
 
-Requires Python 3.12.
+| Area (scoring dimension) | Status |
+|---|---|
+| Validation (§8.4) | **Implemented**: all six 400 codes, exact types and enums, timestamps `YYYY-MM-DDTHH:MM:SS+06:00`, `first_seen` key required, unknown fields ignored |
+| Out-of-order handling, idempotency (§6) | **Implemented**: per-night sequencer, gap timeout, `STALE_SEQ`, `PAYLOAD_MISMATCH` (processed and still-waiting duplicates), stored answers replayed exactly |
+| Concurrency, isolation (§6, §12) | **Implemented**: one lock and one worker task per night; tested with 30 concurrent requests on one account and parallel nights with the same account ids |
+| Ledger, consequences (§10) | **Implemented**: 7-step pipeline, holds and reserves, hold capacity per Dhaka hour, freezes, analyst verdicts (release, capture, INTERNAL credit, confirmed fraud) |
+| Facts and features (Rule Language §1.5–1.6, §2) | **Implemented**: all 8 built-in facts and every `f.*` keyword in the table, inclusive windows, `+current` only where the table says so, missing vs 0 as defined |
+| Rule engine (Rule Language §1.2–1.4) | **Implemented**: priority then id order, disabled rules skipped, stop, all 11 operators with strict typing, NFC + case-folded `contains_any`, `facts` echo of every fact an enabled rule reads |
+| Rule compiler (Rule Language §1.7–1.8) | **Implemented**: LLM with checks, outcome-word override, cache, compile on arrival, provider fallback, `422` rules |
+
+## Hosting
+
+The service runs on **Render** (free plan, Singapore region), defined in [`render.yaml`](render.yaml): `pip install -r requirements.txt`, then `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`, with `/health` as the health check. API keys are Render environment variables. An **UptimeRobot** monitor calls `/health` every 5 minutes so the free instance does not sleep. On startup the service compiles one throwaway rule to open the connections to OpenAI.
+
+**After 10:00 PM on 10 December:** no commits, no pushes and no redeploys until the finalists are announced (14 December, 10:00 PM, Rulebook §3.1). Render auto-deploy is switched off at the deadline, and the keep-alive stays on for the whole window.
+
+## Run it locally
+
+**Prerequisites:** Python 3.12. The offline tests need no API keys.
 
 ```bash
 git clone https://github.com/Jahidul183019/RUET-Hackathon.git
@@ -70,12 +174,21 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Set the API keys as environment variables:
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+curl http://127.0.0.1:8000/health        # {"status":"ok"}
+```
+
+Keep **one worker**: each night's state lives in that process's memory.
+
+### Configuration
+
+All settings are environment variables (locally in `.env.local`, which is gitignored; in production, Render settings).
 
 | Variable | Needed | Default |
 |---|---|---|
 | `OPENAI_API_KEY` | yes | |
-| `GEMINI_API_KEY` (and optional `GEMINI_API_KEY_2` … `_5`, used if a key is rejected) | for the fallback | |
+| `GEMINI_API_KEY` (optional `GEMINI_API_KEY_2` … `_5`, used if a key is rejected) | for the fallback | |
 | `GROQ_API_KEY` | for the fallback | |
 | `OPENAI_MODEL` | no | `gpt-5.6-sol` |
 | `OPENAI_REASONING_EFFORT` | no | `low` |
@@ -84,97 +197,118 @@ Set the API keys as environment variables:
 | `GROQ_MODEL` | no | `openai/gpt-oss-120b` |
 | `COMPILE_BUDGET_S`, `COMPILE_HEDGE_DELAY_S`, `COMPILE_FAILOVER_DELAY_S` | no | `6.5`, `2.5`, `4.5` |
 
-## Run
+## Testing
+
+Measured on 10 December 2026. Offline suites replace the LLM with stubs and run in CI on every push ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+
+| Suite | Result |
+|---|---|
+| `tests.test_pipeline`: sequencer and engine (gaps, duplicates, holds, freezes, timeouts, 422) | **31 / 31** |
+| `tests.test_http`: the whole app over HTTP with a stub compiler | **13 / 13** |
+| `tests.test_requirements`: spec rules (rule order, disabled rules, response shapes, verdicts, ...) | **19 / 19** |
+| `tests.test_builtins`: built-in facts, incl. 400 random nights against a reference model | **34,838 checks passed** |
+| `tests.test_features_evaluator`: features and the evaluator | **all passed** |
+| `tests.test_validator`, `tests.test_phase6_features` | **17 / 17** |
+| Night 0 replay on the live URL, real compiler | **7 / 7 deliveries match** |
+| Live differential test: 40 rule texts (26 team cases + 14 unseen wordings) compiled by the live service vs the expected compiled rules, 120 nights | **8,640 / 8,640 responses identical** |
+| Live combined ruleset: all 40 rules in one night, HOLD default, priority ties, disabled rules | **288 / 288 identical** |
+| Live robustness: 30 concurrent requests on one account, duplicates, out-of-order wave, gap → `STALE_SEQ`, every 400 code, isolation, hold capacity, verdicts, lost seq before a fresh compile | **30 / 30** |
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
-```
-
-Keep **one worker**. Each night's state lives in that process's memory.
-
-```bash
-curl http://127.0.0.1:8000/health
-# {"status":"ok"}
-```
-
-## Tests
-
-Offline tests (no API keys, no cost):
-
-```bash
-python -m tests.test_pipeline              # sequencer + engine scenarios: gaps, duplicates, holds, freezes, timeouts
-python -m tests.test_http                  # the whole app over HTTP with a stub compiler
-python -m tests.test_builtins              # built-in facts, incl. 400 random nights against a reference model
-python -m tests.test_features_evaluator    # features and the evaluator
-python -m tests.test_requirements          # spec rules not covered above: rule order, disabled rules, response shapes, verdicts...
+# offline (no API keys, no cost)
+python -m tests.test_pipeline
+python -m tests.test_http
+python -m tests.test_requirements
+python -m tests.test_builtins
+python -m tests.test_features_evaluator
 python -m unittest tests.test_validator tests.test_phase6_features
-```
 
-GitHub Actions runs all of the offline tests above on every push and pull request, on Python 3.12 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
-
-Tests that call the real models (a few cents per run):
-
-```bash
+# real models (a few cents per run; needs keys in .env.local)
 python -m tests.test_compiler chain        # 26 rule texts through the full fallback chain
 python -m tests.test_pipeline --llm        # adds Night 0 with the real compiler
-```
 
-Replay Night 0 against a running server and compare every field except `explanation`:
-
-```bash
+# replay Night 0 against a running server, every field except `explanation`
 python -m tests.replay                                         # http://127.0.0.1:8000
 python -m tests.replay https://night-watch-3mc4.onrender.com   # the live service
-```
 
-Burst test against a running server: several nights at once, a rush of 30 transfers per night sent at the same moment, duplicates, invalid events, a dropped event and an out-of-order wave. Every answer is checked, along with the 8-second limit:
-
-```bash
+# burst test against a running server: several nights at once, a rush of 30 transfers
+# per night sent at the same moment, duplicates, invalid events, a dropped event and an
+# out-of-order wave; every answer is checked, along with the 8-second limit
 python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 ```
 
-## Deployment
+**Measured performance (live service):**
+- Ruleset compile: median 1.6 s, max 3.6 s over 40 fresh rule texts; cached texts 0.3 s.
+- Non-compile requests: 0.1–0.7 s, including a burst of 30 concurrent requests.
+- Lost seq in front of a RULES_UPDATE with a fresh compile: answered in 2.4 s.
 
-The service runs on Render (free plan, Singapore region), defined in `render.yaml`. Render deploys every push to `main`. Render builds with `pip install -r requirements.txt` and starts the Uvicorn command above, with `/health` as the health check. API keys are set as Render environment variables, never in the repository. An UptimeRobot monitor calls `/health` every 5 minutes so the free instance does not go to sleep.
+## Known limitations
 
-## Tech stack
+- **State is in memory.** A restart of the instance loses the nights in progress. There is one worker by design, so all state stays in one process.
+- **Free hosting.** Render's free plan sleeps after 15 idle minutes; the UptimeRobot ping keeps it awake. A platform restart would still reset in-memory state.
+- **LLM translation is checked, not proven.** The code rejects malformed or out-of-vocabulary answers, but a well-formed answer with a wrong threshold or operator would pass the checks. The live differential test above is our evidence that the translations are right.
+- **A failed rule text is not retried for 20 s.** If a compile fails (for example, every provider timed out), the same text is not compiled again within 20 s, including by another night.
+- **`explanation`** is a readable summary and is not scored.
 
-| Part | Choice |
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| Language | Python 3.12 |
-| Web framework | FastAPI + Uvicorn (1 worker), asyncio |
-| State | In memory, one object per night |
-| Rule compiler | OpenAI, Google Gemini and Groq APIs |
-| Hosting | Render, with UptimeRobot keep-alive |
+| `app/main.py` | FastAPI app: `/health`, `/decide`, safety timeout, JSON error handler, startup warm-up |
+| `app/validator.py` | Request validation → 400 codes |
+| `app/sequencer.py` | Per-night ordering, duplicates, gap timeout, isolation |
+| `app/engine.py` | Money pipeline, ledger, holds, freezes, verdicts |
+| `app/features.py` | Built-in facts and `f.*` features |
+| `app/evaluator.py` | Compiled-rule evaluator |
+| `app/compiler.py`, `app/compiler_prompt.py`, `app/keywords.py` | LLM rule compiler, its prompt and the keyword table |
+| `tests/` | Offline suites, compiler cases, live replay (`replay.py`), live burst test (`torture.py`) |
+| `problem_set/`, `Rulesbook.pdf` | Organiser material |
+| `render.yaml`, `.github/workflows/` | Deployment and CI |
 
-## AI models and tools used
+## Submission
 
-**Inside the service (to compile English rules):**
-- OpenAI `gpt-5.6-sol` (main) and `gpt-4.1` (backup), through the OpenAI API
-- Google `gemini-3-flash-preview`, through the Gemini API (fallback)
-- `openai/gpt-oss-120b`, served by Groq (fallback)
-
-**For building the project:**
-- Claude Code (Anthropic), an AI coding assistant, used to plan, write, review and test code.
-
-## Credits
-
-Open-source libraries:
-- [FastAPI](https://fastapi.tiangolo.com/) (MIT)
-- [Uvicorn](https://www.uvicorn.org/) (BSD-3-Clause)
-- [HTTPX](https://www.python-httpx.org/) (BSD-3-Clause)
-- [OpenAI Python SDK](https://github.com/openai/openai-python) (Apache-2.0), also used for Groq's OpenAI-compatible API
-
-Services: OpenAI API, Google Gemini API, Groq API, Render, UptimeRobot.
-
-The problem statement, the rule language and the Night 0 practice file are by the BYTE CITY AI Hackathon organisers (RUET CSE Fest 2K27).
+| Item | Value |
+|---|---|
+| Base URL | https://night-watch-3mc4.onrender.com (`GET /health` → 200) |
+| GitHub repository | https://github.com/Jahidul183019/RUET-Hackathon |
+| Deployed commit | `TO FILL AT SUBMISSION` |
+| Explanation video | `TO FILL AT SUBMISSION` |
 
 ## Team
 
-- Md. Jahidul Islam ([@Jahidul183019](https://github.com/Jahidul183019)), team lead: rule compiler, features, evaluator, integration and deployment
-- [@Sajid-Z](https://github.com/Sajid-Z): HTTP layer and validation
-- [@Ir-Rafi](https://github.com/Ir-Rafi): sequencer and money engine
-- Swarlok Samadder: testing
+| Role | Member |
+|---|---|
+| Team Leader: rule compiler, features, evaluator, integration, deployment | Md. Jahidul Islam ([Jahidul183019](https://github.com/Jahidul183019)) |
+| HTTP layer and validation | [Sajid-Z](https://github.com/Sajid-Z) |
+| Sequencer and money engine | [Ir-Rafi](https://github.com/Ir-Rafi) |
+| Testing and QA | Swarlok Samadder ([Swarlok](https://github.com/Swarlok)) |
 
-## License
+Every member can explain every part of the code (Rulebook §4.1).
 
-See [LICENSE](LICENSE).
+## AI tools used
+
+Declared as the rulebook requires (§4.1, §6.1).
+
+| Tool | Used for |
+|---|---|
+| OpenAI `gpt-5.6-sol` (main) and `gpt-4.1` (hedge) | In the service: compiling English rules |
+| Google `gemini-3-flash-preview` | In the service: fallback compiler |
+| `openai/gpt-oss-120b` on Groq | In the service: fallback compiler |
+| Claude Code (Anthropic) | In development: planning, writing, reviewing and testing code and documentation, with team review |
+
+## External dependencies
+
+| Dependency | Use | Licence |
+|---|---|---|
+| [FastAPI](https://fastapi.tiangolo.com/) 0.115.6 | HTTP framework | MIT |
+| [Uvicorn](https://www.uvicorn.org/) 0.34.0 (`[standard]`) | ASGI server | BSD-3-Clause |
+| [HTTPX](https://www.python-httpx.org/) 0.28.1 | Gemini API client, test client | BSD-3-Clause |
+| [OpenAI Python SDK](https://github.com/openai/openai-python) ≥ 1.60 | OpenAI API, and Groq's OpenAI-compatible API | Apache-2.0 |
+| OpenAI, Google Gemini and Groq APIs | Rule compiling | Paid / free-tier services |
+| Render, UptimeRobot, GitHub Actions | Hosting, keep-alive, CI | Services |
+
+## Data and licences
+
+- **Organiser material:** the Problem Statement, the Rule Language, the Night 0 practice file and the Rulebook are by the BYTE CITY AI Hackathon organisers (Department of CSE, RUET) and are included as supplied.
+- **Data:** every customer, account, event and text is synthetic; no real customer data or payment system is involved.
+- **Code:** the team's code is released under the [MIT License](LICENSE).
