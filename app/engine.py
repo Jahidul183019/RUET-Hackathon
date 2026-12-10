@@ -54,7 +54,23 @@ MONEY_EVENTS = MONEY_OUT | MONEY_IN
 
 
 class CompilationFailed(Exception):
-    """Raised by compile_ruleset when not a single rule could be compiled."""
+    """Raised by compile_ruleset when not a single rule could be compiled.
+
+    The compiler is injected and usually lives in another module, so the
+    exception it raises may be a different class object with this same name.
+    `_is_compilation_failed` below matches on the name so the engine catches
+    it either way, without importing the compiler.
+    """
+
+
+def _is_compilation_failed(exc: BaseException) -> bool:
+    """True for this CompilationFailed, or any exception of the same name
+    raised by the injected compiler (which lives in a different module, so is
+    a different class object). Everything else is a real bug and is re-raised
+    by the callers."""
+    if isinstance(exc, CompilationFailed):
+        return True
+    return type(exc).__name__ == "CompilationFailed"
 
 
 @dataclass
@@ -167,7 +183,9 @@ class NightState:
         try:
             self.ruleset = await _maybe_await(self.compile_ruleset(rules_json))
             return 200, self._ack()
-        except CompilationFailed:
+        except Exception as exc:
+            if not _is_compilation_failed(exc):
+                raise
             # Night still exists with config + accounts, but no rules: every
             # rule-engine event gets the ruleset's default. (Problem Statement 1.8)
             self.ruleset = None
@@ -177,7 +195,9 @@ class NightState:
         rules_json = event["rules"]
         try:
             compiled = await _maybe_await(self.compile_ruleset(rules_json))
-        except CompilationFailed:
+        except Exception as exc:
+            if not _is_compilation_failed(exc):
+                raise
             # Keep the previous ruleset in force. (Problem Statement 1.8)
             return 422, {"error": "COMPILATION_FAILED"}
         self.ruleset = compiled
@@ -227,8 +247,10 @@ class NightState:
                 self.holds[event["seq"]] = Hold(event["seq"], acct.account_id, amount, event)
             else:
                 # Capacity used up -> becomes APPROVE; does NOT use capacity.
+                # Per Problem Statement 10.2 step 5 the reason codes become
+                # EXACTLY ["HOLD_CAPACITY_EXCEEDED"] (matched_rules is unchanged).
                 decision = "APPROVE"
-                reason_codes = reason_codes + ["HOLD_CAPACITY_EXCEEDED"]
+                reason_codes = ["HOLD_CAPACITY_EXCEEDED"]
                 acct.available -= amount
                 self._maybe_credit_internal(event)
 
