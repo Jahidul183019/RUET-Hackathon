@@ -1,5 +1,7 @@
 # Night Watch
 
+[![tests](https://github.com/Jahidul183019/RUET-Hackathon/actions/workflows/tests.yml/badge.svg)](https://github.com/Jahidul183019/RUET-Hackathon/actions/workflows/tests.yml)
+
 A real-time fraud rule engine for a bank, built for **BYTE CITY AI Hackathon (RUET CSE Fest 2K27), Mission 01**.
 
 The service receives a night of bank events one by one over HTTP and returns a decision for each one: approve, hold or decline money movements, and acknowledge everything else. The fraud rules arrive as plain English sentences. The service translates them into exact rules with an LLM, then applies them in code.
@@ -104,8 +106,11 @@ python -m tests.test_pipeline              # sequencer + engine scenarios: gaps,
 python -m tests.test_http                  # the whole app over HTTP with a stub compiler
 python -m tests.test_builtins              # built-in facts, incl. 400 random nights against a reference model
 python -m tests.test_features_evaluator    # features and the evaluator
+python -m tests.test_requirements          # spec rules not covered above: rule order, disabled rules, response shapes, verdicts...
 python -m unittest tests.test_validator tests.test_phase6_features
 ```
+
+GitHub Actions runs all of the offline tests above on every push and pull request, on Python 3.12 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 Tests that call the real models (a few cents per run):
 
@@ -123,7 +128,7 @@ python -m tests.replay https://night-watch-3mc4.onrender.com   # the live servic
 
 ## Deployment
 
-The service runs on Render (free plan, Singapore region), defined in `render.yaml`. Render builds with `pip install -r requirements.txt` and starts the Uvicorn command above, with `/health` as the health check. API keys are set as Render environment variables, never in the repository. An UptimeRobot monitor calls `/health` every 5 minutes so the free instance does not go to sleep.
+The service runs on Render (free plan, Singapore region), defined in `render.yaml`. Render deploys every push to `main`. Render builds with `pip install -r requirements.txt` and starts the Uvicorn command above, with `/health` as the health check. API keys are set as Render environment variables, never in the repository. An UptimeRobot monitor calls `/health` every 5 minutes so the free instance does not go to sleep.
 
 ## Tech stack
 

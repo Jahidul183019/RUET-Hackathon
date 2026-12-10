@@ -1,0 +1,52 @@
+# Runs the offline test suite on every push and pull request.
+# No API keys are needed: these tests replace the LLM compiler with stubs.
+# Deployment is separate: Render deploys main on push (render.yaml).
+name: tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # same as Render (PYTHON_VERSION 3.12.8)
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: App imports and starts cleanly
+        run: |
+          python -m compileall -q app tests
+          python -c "import app.main"
+
+      - name: Validator and Phase 6 feature tests
+        run: python -m unittest -v tests.test_validator tests.test_phase6_features
+
+      - name: Features and evaluator
+        run: python -m tests.test_features_evaluator
+
+      - name: Built-in facts (given case, edge cases, 400 random nights)
+        run: python -m tests.test_builtins
+
+      - name: Sequencer and money engine
+        run: python -m tests.test_pipeline
+
+      - name: Whole app over HTTP
+        run: python -m tests.test_http
+
+      - name: Spec requirements not covered elsewhere
+        run: python -m tests.test_requirements

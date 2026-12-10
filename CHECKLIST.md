@@ -286,6 +286,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 ## 10. Submission (team leader)
 
 - [ ] 9:30 code freeze: last push done; live service runs that commit
+- [x] CI: GitHub Actions runs the offline tests on every push (`.github/workflows/tests.yml`)
 - [x] README: setup, run instructions, tech stack, libraries, AI tools (Claude Code; OpenAI, Gemini, Groq), credits
 - [ ] Explanation video (2–3 min): architecture, sequencer, features, rule compiler
 - [ ] Form submitted before 9:50 PM: base URL, GitHub repo link, video
