@@ -309,6 +309,8 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 | `app/evaluator.py` | Compiled-rule evaluator |
 | `app/compiler.py`, `app/compiler_prompt.py`, `app/keywords.py` | LLM rule compiler, its prompt and the keyword table |
 | `tests/` | Offline suites, compiler cases, live replay (`replay.py`), live burst test (`torture.py`) |
+| `tests/judge/` | Judge-style suite against a running service: protocol, money pipeline, compiler differential, API-key timing, security (`python -m tests.judge.run_all URL`) |
+| `presentation/` | Explainer slides and the explanation video |
 | `problem_set/`, `Rulesbook.pdf` | Organiser material |
 | `render.yaml`, `.github/workflows/` | Deployment and CI |
 
@@ -316,10 +318,11 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 
 | Item | Value |
 |---|---|
-| Configured base URL | https://night-watch-3mc4.onrender.com (health check pending) |
+| Base URL | https://night-watch-3mc4.onrender.com (`GET /health` → 200) |
 | GitHub repository | https://github.com/Jahidul183019/RUET-Hackathon |
 | Deployed commit | Pending verification against the running service |
-| Explanation video | Link pending |
+| Explanation video | https://www.youtube.com/watch?v=3NtgYYjQIAI (also in [`presentation/Video.mp4`](presentation/Video.mp4)) |
+| Slides | [`presentation/night-watch-slides.pdf`](presentation/night-watch-slides.pdf) |
 
 ## Team
 

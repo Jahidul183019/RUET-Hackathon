@@ -2,7 +2,7 @@
 
 BYTE CITY AI Hackathon (RUET CSE Fest 2K27), Mission 01, 10 Dec 2026, 6:00 – 10:00 PM BST.
 
-**Goal:** one HTTPS service with `GET /health` and `POST /decide` that passes Night 0 and our own edge-case tests, deployed, and submitted (base URL, GitHub repo, explanation video) before 10:00 PM. It must stay up and unchanged until 12 Dec, 10:00 PM.
+**Goal:** one HTTPS service with `GET /health` and `POST /decide` that passes Night 0 and our own edge-case tests, deployed, and submitted (base URL, GitHub repo, explanation video) before 10:00 PM. It must stay up and unchanged until 14 Dec, 10:00 PM (finalists announced, Rulebook §3.1).
 
 ## 1. Tech stack
 

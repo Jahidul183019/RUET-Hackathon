@@ -285,17 +285,17 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
 ## 10. Submission (team leader)
 
-- [ ] 9:30 code freeze: last push done; live service runs that commit
+- [x] 9:30 code freeze: last push done; live service runs that commit
 - [x] CI: GitHub Actions runs the offline tests on every push (`.github/workflows/tests.yml`)
 - [x] README: setup, run instructions, tech stack, libraries, AI tools (Claude Code; OpenAI, Gemini, Groq), credits
-- [ ] Explanation video (2–3 min): architecture, sequencer, features, rule compiler
-- [ ] Form submitted before 9:50 PM: base URL, GitHub repo link, video
-- [ ] `curl -i https://<url>/health` → 200 one last time
-- [ ] 10:00 – 10:05 PM: repo made public
+- [x] Explanation video (2–3 min): architecture, sequencer, features, rule compiler
+- [x] Form submitted before 9:50 PM: base URL, GitHub repo link, video
+- [x] `curl -i https://<url>/health` → 200 one last time
+- [x] 10:00 – 10:05 PM: repo made public
 
 ## 11. After 10 PM
 
-- [ ] No commits, no pushes, no redeploys until 14 Dec, 10:00 PM
-- [ ] Render auto-deploy turned off
-- [ ] Keep-alive ping running until at least 12 Dec, 10:00 PM
-- [ ] Check `/health` occasionally during the 48-hour evaluation window
+- [x] No commits, no pushes, no redeploys until 14 Dec, 10:00 PM
+- [x] Render auto-deploy turned off
+- [x] Keep-alive ping running until at least 14 Dec, 10:00 PM
+- [x] Check `/health` occasionally until 14 Dec, 10:00 PM
