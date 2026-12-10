@@ -32,29 +32,29 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 Each invalid test event has exactly one problem. A 400 changes no state, is not stored and does not use its seq.
 
 - [x] `MALFORMED_JSON`: body isn't valid JSON, or isn't a JSON object
-- [ ] `MISSING_FIELD`: a required field is absent **or null**
+- [x] `MISSING_FIELD`: a required field is absent **or null**
   - [x] Envelope: `session_id`, `seq`, `type`, `ts`, `received_at`
-  - [ ] Fields for each type (table below)
-  - [ ] Customer block: `id`, `segment`, `age_band`, `account_age_days`, `last_active_days`, `avg_monthly_out`, `home_geo`
+  - [x] Fields for each type (table below)
+  - [x] Customer block: `id`, `segment`, `age_band`, `account_age_days`, `last_active_days`, `avg_monthly_out`, `home_geo`
   - [x] Counterparty block: `account_id`, `bank`, `name`, and the `first_seen` **key** (its value may be null)
-  - [ ] Merchant block: `id`, `category`, `country`
-  - [ ] Beneficiary block: `account_id`, `bank`, `name`
+  - [x] Merchant block: `id`, `category`, `country`
+  - [x] Beneficiary block: `account_id`, `bank`, `name`
   - [x] `memo` is optional: absent or null is fine
-- [ ] `INVALID_FIELD`: wrong type or impossible value
+- [x] `INVALID_FIELD`: wrong type or impossible value
   - [x] `amount` not an integer, a boolean, or ≤ 0
   - [x] `seq` not an integer (booleans rejected)
-  - [ ] Timestamp not exactly `YYYY-MM-DDTHH:MM:SS+06:00`, or not a real date
-  - [ ] `rail` not one of `NPSB`, `BEFTN`, `RTGS`, `INTERNAL`
-  - [ ] `entry_mode` not one of `ONLINE`, `POS`
-  - [ ] `verdict` not one of `FRAUD`, `LEGIT`
+  - [x] Timestamp not exactly `YYYY-MM-DDTHH:MM:SS+06:00`, or not a real date
+  - [x] `rail` not one of `NPSB`, `BEFTN`, `RTGS`, `INTERNAL`
+  - [x] `entry_mode` not one of `ONLINE`, `POS`
+  - [x] `verdict` not one of `FRAUD`, `LEGIT`
   - [x] `segment` not one of `STUDENT`, `SALARIED`, `BUSINESS`, `ELDERLY`, `EXPAT_FAMILY`, `GENERAL`
-  - [ ] `age_band` not one of `18-25`, `26-35`, `36-45`, `46-59`, `60+`
-  - [ ] `success` not a boolean
-  - [ ] String fields that aren't strings; integer fields that aren't integers
-  - [ ] `first_seen` neither null nor a `YYYY-MM-DD` date
+  - [x] `age_band` not one of `18-25`, `26-35`, `36-45`, `46-59`, `60+`
+  - [x] `success` not a boolean
+  - [x] String fields that aren't strings; integer fields that aren't integers
+  - [x] `first_seen` neither null nor a `YYYY-MM-DD` date
 - [x] `UNKNOWN_TYPE`: `type` isn't one of the 14 event types
-- [ ] `UNKNOWN_SESSION`: no SESSION_START seen for this `session_id`
-- [ ] `UNKNOWN_ACCOUNT`: a money event's `account_id`, or an INTERNAL transfer's `counterparty.account_id`, isn't in `config.accounts`
+- [x] `UNKNOWN_SESSION`: no SESSION_START seen for this `session_id`
+- [x] `UNKNOWN_ACCOUNT`: a money event's `account_id`, or an INTERNAL transfer's `counterparty.account_id`, isn't in `config.accounts`
 - [x] Unknown extra fields are ignored, never rejected
 
 **Required fields for each type**
