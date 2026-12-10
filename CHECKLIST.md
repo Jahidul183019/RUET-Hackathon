@@ -7,13 +7,13 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 ## 0. Setup and deployment (A)
 
 - [x] Repo pushed with `.gitignore` covering `.env*`, `.venv/`, `__pycache__/`
-- [ ] `.env.local` holds `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` (never committed)
+- [x] `.env.local` holds `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` (never committed)
 - [x] Render service created from `render.yaml` (free plan, 1 worker)
 - [x] API keys added in the Render dashboard
 - [x] Render auto-deploy on push is on
-- [ ] Keep-alive ping on /health every 5 min (UptimeRobot or cron-job.org)
+- [x] Keep-alive ping on /health every 5 min (UptimeRobot or cron-job.org)
 - [x] `curl -i https://<url>/health` returns `200 {"status":"ok"}`
-- [ ] Base URL shared with the whole team
+- [x] Base URL shared with the whole team
 
 ---
 

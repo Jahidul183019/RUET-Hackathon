@@ -88,6 +88,18 @@ One process holds every night in memory. Each night has its own queue, lock and 
 - **Compilation overlaps a gap wait.** SESSION_START and RULES_UPDATE begin compiling when they arrive, even while waiting behind a missing event.
 - **Strict types, like the spec.** Booleans are never numbers, a missing or wrong-type fact makes every operator false except `is_missing`, and a rule that mentions something the keyword table does not define reads a missing fact.
 
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Language | Python 3.12 (3.12.8 on Render) |
+| Web | FastAPI 0.115 on Uvicorn 0.34, one worker, asyncio; all state in memory |
+| Rule compiler (LLM) | OpenAI `gpt-5.6-sol` first, `gpt-4.1` as hedge at 2.5 s, Google `gemini-3-flash-preview` and Groq `openai/gpt-oss-120b` as failover at 4.5 s; 6.5 s budget per ruleset |
+| LLM clients | OpenAI Python SDK (OpenAI and Groq), HTTPX (Gemini) |
+| Hosting | Render web service (free plan, Singapore), UptimeRobot keep-alive on `/health` |
+| CI | GitHub Actions: the offline test suites on Python 3.12 at every push |
+| Tests | Plain Python test scripts and `unittest`, plus live replay and burst scripts against the deployed URL |
+
 ## API at a glance
 
 The full contract is in [`problem_set/Night_Watch_Problem_Statement.pdf`](problem_set/Night_Watch_Problem_Statement.pdf) §5–§8.
