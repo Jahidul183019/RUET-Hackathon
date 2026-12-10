@@ -315,6 +315,8 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 
 ## Team
 
+**Team name:** DU_AlgoArchitects
+
 | Role | Member |
 |---|---|
 | Team Leader: rule compiler, features, evaluator, integration, deployment | Md. Jahidul Islam ([Jahidul183019](https://github.com/Jahidul183019)) |
