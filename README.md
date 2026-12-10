@@ -58,18 +58,26 @@ Validate → Sequence → Credit / Frozen / Funds → Rules (LLM-compiled) → H
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    G(["Grader<br/>POST /decide"]) --> M["main.py<br/>raw JSON body<br/>7.5 s safety timeout"]
-    M --> V["validator.py<br/>schema · types · enums"]
-    V -->|valid| S["sequencer.py<br/>one queue per night<br/>order · duplicates · gaps"]
-    V -->|invalid| X(["400 / 409<br/>error"])
-    S -->|stale, mismatch,<br/>unknown session| X
-    S -->|in seq order| E["engine.py<br/>7-step money pipeline<br/>ledger · holds · freeze"]
-    E <-->|facts, rules| R["features.py + evaluator.py<br/>history → facts → decision"]
-    E -->|SESSION_START<br/>RULES_UPDATE| C["compiler.py<br/>English → checked rule<br/>cached"]
-    C <--> L[("LLMs<br/>gpt-5.6-sol · gpt-4.1<br/>Gemini · Groq")]
-    E --> A(["200 / 422 answer<br/>stored under its seq"])
+```text
+┌────────────┐   ┌─────────────┐   ┌─────────────┐   ┌───────────────┐   ┌────────────┐   ┌───────────────┐
+│   Grader   │   │   main.py   │   │ validator.py│   │  sequencer.py │   │ engine.py  │   │     answer    │
+│POST /decide│──>│raw JSON body│──>│schema, types│──>│queue per night│──>│7-step money│──>│200 / 422, kept│
+│            │   │ 7.5 s limit │   │ enums, times│   │order·dups·gaps│   │  pipeline  │   │ under its seq │
+└────────────┘   └─────────────┘   └──────┬──────┘   └───────┬───────┘   └───┬────┬───┘   └───────────────┘
+                                          │                  │               │    └───────────────┐
+                                          │ 400              │ 400 / 409     │ facts     rulesets │
+                                          v                  v               v                    v
+                                    ┌──────────────────────────────┐  ┌──────────────┐    ┌───────────────┐
+                                    │       {"error": CODE}        │  │ features.py  │    │  compiler.py  │
+                                    │       no state changed       │  │ evaluator.py │    │English -> rule│
+                                    └──────────────────────────────┘  │ -> decision  │    │checked, cached│
+                                                                      └──────────────┘    └───────────────┘
+                                                                                                  ^
+                                                                                                  v
+                                                                 ┌────────────────────────────────────────┐
+                                                                 │     LLMs, first valid answer wins:     │
+                                                                 │ gpt-5.6-sol -> gpt-4.1 -> Gemini, Groq │
+                                                                 └────────────────────────────────────────┘
 ```
 
 One process holds every night in memory. Each night has its own queue, lock and worker task, so events run strictly in seq order. The LLM is used only to turn English rules into compiled rules, and every answer it gives is checked in code; all facts, features, decisions and money movements are computed in plain Python. Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
