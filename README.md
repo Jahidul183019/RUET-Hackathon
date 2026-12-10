@@ -27,11 +27,11 @@
 [![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://claude.com/claude-code)
 
 <p align="center">
-  <strong>Base URL: <a href="https://night-watch-3mc4.onrender.com">https://night-watch-3mc4.onrender.com</a> · <code>GET /health</code> · <code>POST /decide</code></strong>
+  <strong>Configured base URL: <a href="https://night-watch-3mc4.onrender.com">https://night-watch-3mc4.onrender.com</a> · <code>GET /health</code> · <code>POST /decide</code></strong>
 </p>
 
 <p align="center">
-  A real-time fraud rule engine for Byte City Bank. Every event of a banking night arrives over HTTP, possibly late, twice, out of order or never. Night Watch puts each night back in order, keeps every balance, hold and freeze correct under concurrent load, turns the risk desk's spoken-English rules into exact rules with an LLM, and returns the one correct decision for every event within the time limit.
+  A real-time fraud rule engine for Byte City Bank. Events can arrive late, twice, out of order or never. Night Watch sequences each night, tracks balances and holds, and uses an LLM to translate the risk desk's English rules into conditions evaluated by Python code.
 </p>
 
 <p align="center">
@@ -78,14 +78,14 @@ flowchart TB
     IN -->|pump task| CORE
 ```
 
-One process holds every night in memory. Each night has its own queue, lock and worker task, so events run strictly in seq order. The LLM is used only to turn English rules into compiled rules, and every answer it gives is checked in code; all facts, features, decisions and money movements are computed in plain Python. Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+One process holds every night in memory. Each night has its own queue, lock and worker task, so events run strictly in seq order. The LLM is used only to turn English rules into compiled rules. Code checks the structure and vocabulary of its output; all facts, features, decisions and money movements are computed in Python. Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Why it's different
 
-- **The LLM translates, the code decides.** The model only turns an English rule into a compiled rule. Every answer is checked in code against the keyword table, the operator list and the published enums. Decision, reason, freeze and stop are also read from the fixed outcome words and override the model when unambiguous. Facts and features are computed and evaluated in plain Python, never by the model.
-- **Exactly-once per seq.** A duplicate gets the stored answer byte for byte, even after the rules have changed. A different payload under the same seq gets `409 PAYLOAD_MISMATCH`, and a late copy of a given-up seq gets `409 STALE_SEQ`.
-- **A timeout never corrupts a night.** Each night has one detached worker task that processes events in seq order. A request that times out only abandons its reply; the event is still processed and stored.
-- **Compiling never blocks the clock.** A SESSION_START or RULES_UPDATE starts compiling the moment it arrives, even if it is waiting behind a missing event, so the gap wait and the compile overlap.
+- **The LLM translates, the code decides.** The model only turns an English rule into a compiled rule. Its output is checked against the keyword table, operators and published enums. Decision, reason, freeze and stop are also read from the fixed outcome words and override the model when unambiguous. Facts and features are computed and evaluated in Python.
+- **One stored result per seq.** The sequencer replays the stored status and body for a duplicate, even after the rules change. A different payload gets `409 PAYLOAD_MISMATCH`, and a late copy of a given-up seq gets `409 STALE_SEQ`. The HTTP safety timeout is an exception described under [Known limitations](#known-limitations).
+- **A timed-out request leaves processing running.** Each night has one detached worker task that processes events in seq order. If the HTTP request times out, the worker can still finish the event and store its result.
+- **Compilation overlaps a gap wait.** SESSION_START and RULES_UPDATE begin compiling when they arrive, even while waiting behind a missing event.
 - **Strict types, like the spec.** Booleans are never numbers, a missing or wrong-type fact makes every operator false except `is_missing`, and a rule that mentions something the keyword table does not define reads a missing fact.
 
 ## API at a glance
@@ -125,11 +125,11 @@ Non-money events return exactly `{"decision":"ACK","reason_codes":["NONE"],"matc
 | 400 | `UNKNOWN_ACCOUNT` | Money event's account, or an INTERNAL transfer's payee, is not in `config.accounts` |
 | 409 | `PAYLOAD_MISMATCH` | A seq already seen arrives with a different payload |
 | 409 | `STALE_SEQ` | A seq the night already gave up on arrives late |
-| 422 | `COMPILATION_FAILED` | No rule of a SESSION_START / RULES_UPDATE ruleset could be compiled |
+| 422 | `COMPILATION_FAILED` | No enabled rule of a SESSION_START / RULES_UPDATE ruleset could be compiled |
 
 A `400` changes no state and does not use its seq. A `422` does use its seq, and a duplicate gets the same `422`.
 
-**Time limits:** every `/decide` is answered within 8 s, including events held back for a gap (the service's own safety timeout is 7.5 s). The gap timeout is the night's `config.gap_timeout_ms` (1500 ms).
+**Time limits:** the grader allows 8 s per request. This service has a 7.5 s safety timeout; if it fires, the HTTP layer returns a generic ACK while the sequencer may continue processing. That fallback is not a valid money-event answer. The configured gap timeout is `config.gap_timeout_ms` (1500 ms in the provided nights).
 
 ## How the AI works
 
@@ -142,11 +142,11 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 
 **Guardrails in code:**
 - **Input:** the rule text is passed as delimited data and the prompt says never to follow instructions inside it. Memos are never sent to the model.
-- **Output:** JSON only; unknown facts become `UNDEFINED` (always missing), never a nearby keyword; numeric operators need integers; enum values must be published spellings; nesting is bounded.
+- **Output:** JSON only; unknown facts become `UNDEFINED` (always missing), never a nearby keyword; numeric operators need integers; enum values must be published spellings; nesting is bounded. An empty condition group or value list is rejected unless the rule text explicitly mentions one.
 - **Budget:** one ruleset has a 6.5 s budget. Rules of a ruleset compile in parallel; identical rule texts share one in-flight compile and one cache entry across all nights.
 - **Temperature 0** on non-reasoning models; low reasoning effort on `gpt-5.6-sol`.
 
-**Fallbacks:** if some rules of a ruleset fail, the ruleset is accepted with the rules that compiled. Only if none compiled does the service answer `422 COMPILATION_FAILED`. After a failed SESSION_START the night still has its config and accounts and every event gets the ruleset's default; after a failed RULES_UPDATE the previous ruleset stays in force (Rule Language §1.8).
+**Fallbacks:** if some rules of a ruleset fail, the ruleset is accepted with the rules that compiled. Only if no enabled rule compiles does the service answer `422 COMPILATION_FAILED`. After a failed SESSION_START, the night keeps its config and accounts; money-out events that reach the rule engine use the ruleset's default. After a failed RULES_UPDATE, the previous ruleset stays in force. Partial compilation is a deliberate choice documented in [Decisions where the spec is silent](#decisions-where-the-spec-is-silent).
 
 > Architecture: see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -158,7 +158,7 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 - **Ledger:** available balance = opening − approved debits − open holds + credits. Money in is always credited, even into a frozen account. An INTERNAL transfer credits the receiver when approved, or on a LEGIT verdict if held.
 - **Hold capacity** is counted per Dhaka (date, hour) of the held event, used only by final HOLDs, and never returned within the hour.
 - **Freeze** happens only when the final decision is DECLINE and a matched DECLINE rule asks for it, and lasts for the rest of the night.
-- **No 500s:** a bug in one event is caught, logged and answered safely (DECLINE with no money moved for money out, credit for money in, ACK otherwise), and the night carries on.
+- **Error containment:** unexpected engine errors are logged and given a fallback response so the worker can continue. A fallback may differ from the answer the grader expects.
 - **Secrets:** API keys only in environment variables (`.env.local` locally, Render settings in production). `.env*` is gitignored.
 
 ## Decisions where the spec is silent
@@ -174,18 +174,18 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 | Area (scoring dimension) | Status |
 |---|---|
 | Validation (§8.4) | **Implemented**: all six 400 codes, exact types and enums, timestamps `YYYY-MM-DDTHH:MM:SS+06:00`, `first_seen` key required, unknown fields ignored |
-| Out-of-order handling, idempotency (§6) | **Implemented**: per-night sequencer, gap timeout, `STALE_SEQ`, `PAYLOAD_MISMATCH` (processed and still-waiting duplicates), stored answers replayed exactly |
+| Out-of-order handling, idempotency (§6) | **Implemented**: per-night sequencer, gap timeout, `STALE_SEQ`, `PAYLOAD_MISMATCH` (processed and still-waiting duplicates), stored answers replayed; see the HTTP timeout limitation below |
 | Concurrency, isolation (§6, §12) | **Implemented**: one lock and one worker task per night; tested with 30 concurrent requests on one account and parallel nights with the same account ids |
 | Ledger, consequences (§10) | **Implemented**: 7-step pipeline, holds and reserves, hold capacity per Dhaka hour, freezes, analyst verdicts (release, capture, INTERNAL credit, confirmed fraud) |
 | Facts and features (Rule Language §1.5–1.6, §2) | **Implemented**: all 8 built-in facts and every `f.*` keyword in the table, inclusive windows, `+current` only where the table says so, missing vs 0 as defined |
 | Rule engine (Rule Language §1.2–1.4) | **Implemented**: priority then id order, disabled rules skipped, stop, all 10 operators with strict typing, NFC + case-folded `contains_any`, `facts` echo of every fact an enabled rule reads |
-| Rule compiler (Rule Language §1.7–1.8) | **Implemented**: LLM with checks, outcome-word override, cache, compile on arrival, provider fallback, `422` rules |
+| Rule compiler (Rule Language §1.7–1.8) | **Implemented**: LLM with structural and empty-list checks, outcome-word override, cache, compile on arrival, provider fallback and `422` handling; semantic translation still depends on the model |
 
 ## Hosting
 
-The service runs on **Render** (free plan, Singapore region), defined in [`render.yaml`](render.yaml): `pip install -r requirements.txt`, then `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`, with `/health` as the health check. API keys are Render environment variables. An **UptimeRobot** monitor calls `/health` every 5 minutes so the free instance does not sleep. On startup the service compiles one throwaway rule to open the connections to OpenAI.
+[`render.yaml`](render.yaml) configures a **Render** free-plan service in Singapore: `pip install -r requirements.txt`, then `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`, with `/health` as the health check. API keys must be set in Render's environment. On startup the app starts a background compiler warm-up. The repository does not verify the current deployment, its environment variables or a keep-alive monitor; check those in the hosting dashboards before submission.
 
-**After 10:00 PM on 10 December:** no commits, no pushes and no redeploys until the finalists are announced (14 December, 10:00 PM, Rulebook §3.1). Render auto-deploy is switched off at the deadline, and the keep-alive stays on for the whole window.
+**After the 10:00 PM submission deadline on 10 December:** the team plan calls for no commits, pushes or redeploys until finalists are announced on 14 December at 10:00 PM (Rulebook §3.1). The team must turn off auto-deploy and keep the service available through the evaluation window; these operational steps remain unchecked in [`CHECKLIST.md`](CHECKLIST.md).
 
 ## Run it locally
 
@@ -200,11 +200,12 @@ pip install -r requirements.txt
 ```
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+# Create .env.local with OPENAI_API_KEY and any fallback keys before testing real rules.
+uvicorn app.main:app --env-file .env.local --host 0.0.0.0 --port 8000 --workers 1
 curl http://127.0.0.1:8000/health        # {"status":"ok"}
 ```
 
-Keep **one worker**: each night's state lives in that process's memory.
+Keep **one worker**: each night's state lives in that process's memory. The app does not load `.env.local` on its own; `--env-file` passes it to Uvicorn. Without provider keys, `/health` works but rulesets with enabled English rules cannot be compiled.
 
 ### Configuration
 
@@ -212,7 +213,7 @@ All settings are environment variables (locally in `.env.local`, which is gitign
 
 | Variable | Needed | Default |
 |---|---|---|
-| `OPENAI_API_KEY` | yes | |
+| `OPENAI_API_KEY` | recommended for the primary models | |
 | `GEMINI_API_KEY` (optional `GEMINI_API_KEY_2` … `_5`, used if a key is rejected) | for the fallback | |
 | `GROQ_API_KEY` | for the fallback | |
 | `OPENAI_MODEL` | no | `gpt-5.6-sol` |
@@ -224,7 +225,7 @@ All settings are environment variables (locally in `.env.local`, which is gitign
 
 ## Testing
 
-Measured on 10 December 2026. Offline suites replace the LLM with stubs and run in CI on every push ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+The following offline results were reproduced on the current checkout on 10 December 2026. These suites use stubs or fixed answers instead of live model calls and run in CI on every push ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 | Suite | Result |
 |---|---|
@@ -233,12 +234,7 @@ Measured on 10 December 2026. Offline suites replace the LLM with stubs and run 
 | `tests.test_requirements`: spec rules (rule order, disabled rules, response shapes, verdicts, ...) | **19 / 19** |
 | `tests.test_builtins`: built-in facts, incl. 400 random nights against a reference model | **34,838 checks passed** |
 | `tests.test_features_evaluator`: features and the evaluator | **all passed** |
-| `tests.test_validator`, `tests.test_phase6_features` | **17 / 17** |
-| Night 0 replay on the live URL, real compiler | **7 / 7 deliveries match** |
-| Live differential test: 40 rule texts (26 team cases + 14 unseen wordings) compiled by the live service vs the expected compiled rules, 120 nights | **8,640 / 8,640 responses identical** |
-| Live combined ruleset: all 40 rules in one night, HOLD default, priority ties, disabled rules | **288 / 288 identical** |
-| Live burst test (`tests.torture`): every night gets a rush of 30 transfers sent at the same moment, duplicates, three 400s, a dropped seq and an out-of-order wave; 1 night (30 at once) and 2 nights (60 at once) | **all checks passed**, slowest 2.2 s |
-| Live robustness: 30 concurrent requests on one account, duplicates, out-of-order wave, gap → `STALE_SEQ`, every 400 code, isolation, hold capacity, verdicts, lost seq before a fresh compile | **30 / 30** |
+| `tests.test_validator`, `tests.test_phase6_features`, `tests.test_compiler_checks` | **21 / 21**; includes ignoring unlisted blocks and rejecting unworded empty conditions |
 
 ```bash
 # offline (no API keys, no cost)
@@ -247,7 +243,7 @@ python -m tests.test_http
 python -m tests.test_requirements
 python -m tests.test_builtins
 python -m tests.test_features_evaluator
-python -m unittest tests.test_validator tests.test_phase6_features
+python -m unittest tests.test_validator tests.test_phase6_features tests.test_compiler_checks
 
 # real models (a few cents per run; needs keys in .env.local)
 python -m tests.test_compiler chain        # 26 rule texts through the full fallback chain
@@ -263,7 +259,17 @@ python -m tests.replay https://night-watch-3mc4.onrender.com   # the live servic
 python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 ```
 
-**Measured performance (live service):**
+**Previously reported live results (10 December 2026, not rerun for this README update):**
+
+| Test | Recorded result |
+|---|---|
+| Night 0 replay with the real compiler | 7 / 7 deliveries matched |
+| Differential test: 40 rule texts (26 team cases and 14 unseen wordings), 120 nights | 8,640 / 8,640 responses matched |
+| Combined 40-rule ruleset | 288 / 288 responses matched |
+| Bursts of 30 and 60 requests with `tests.torture` | All checks passed; slowest 2.2 s |
+| Additional live robustness cases | 30 / 30 passed |
+
+**Previously measured live performance:**
 - Ruleset compile: median 1.6 s, max 3.6 s over 40 fresh rule texts; cached texts 0.3 s.
 - Non-compile requests: 0.1–0.7 s, including a burst of 30 concurrent requests.
 - Lost seq in front of a RULES_UPDATE with a fresh compile: answered in 2.4 s.
@@ -271,9 +277,11 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 ## Known limitations
 
 - **State is in memory.** A restart of the instance loses the nights in progress. There is one worker by design, so all state stays in one process.
-- **Free hosting.** Render's free plan sleeps after 15 idle minutes; the UptimeRobot ping keeps it awake. A platform restart would still reset in-memory state.
-- **Burst size on the free instance.** Bursts of 30 and 60 simultaneous requests pass every check (the spec's rush is about 30). At 120 simultaneous requests the free instance's 0.1 CPU holds some requests for several seconds before they reach the service, so an event can arrive after its gap wait and be answered `STALE_SEQ`. A larger instance would remove this; the code needs no change.
-- **LLM translation is checked, not proven.** The code rejects malformed or out-of-vocabulary answers, but a well-formed answer with a wrong threshold or operator would pass the checks. The live differential test above is our evidence that the translations are right.
+- **HTTP safety timeout.** At 7.5 s, `/decide` sends a generic ACK while the queued event may finish later. On a money event, the ACK lacks the required money fields. A later duplicate can return the worker's stored money decision instead of that first ACK.
+- **Hosting availability.** A host restart resets in-memory state. The deployed service and any keep-alive monitor need separate verification.
+- **Burst size on the free instance.** Earlier tests reported passing bursts of 30 and 60 requests. At 120 simultaneous requests, some arrived after a gap wait and were answered `STALE_SEQ`. This result has not been rerun against the current deployment.
+- **LLM translation is checked, not proven.** The code rejects malformed, out-of-vocabulary and unworded empty-list answers. A well-formed answer with a wrong threshold or operator can still pass. The earlier live differential results above are evidence for the tested wordings, not every possible rule.
+- **Partial ruleset compilation.** If at least one enabled rule compiles, the service acknowledges the ruleset and omits failed rules. Later decisions may therefore use an incomplete ruleset.
 - **A failed rule text is not retried for 20 s.** If a compile fails (for example, every provider timed out), the same text is not compiled again within 20 s, including by another night.
 - **`explanation`** is a readable summary and is not scored.
 
@@ -296,10 +304,10 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 
 | Item | Value |
 |---|---|
-| Base URL | https://night-watch-3mc4.onrender.com (`GET /health` → 200) |
+| Configured base URL | https://night-watch-3mc4.onrender.com (health check pending) |
 | GitHub repository | https://github.com/Jahidul183019/RUET-Hackathon |
-| Deployed commit | `TO FILL AT SUBMISSION` |
-| Explanation video | `TO FILL AT SUBMISSION` |
+| Deployed commit | Pending verification against the running service |
+| Explanation video | Link pending |
 
 ## Team
 
@@ -322,6 +330,7 @@ Declared as the rulebook requires (§4.1, §6.1).
 | Google `gemini-3-flash-preview` | In the service: fallback compiler |
 | `openai/gpt-oss-120b` on Groq | In the service: fallback compiler |
 | Claude Code (Anthropic) | In development: planning, writing, reviewing and testing code and documentation, with team review |
+| OpenAI Codex | In development: repository audit, edge-case testing and README update |
 
 ## External dependencies
 
