@@ -11,7 +11,7 @@ BYTE CITY AI Hackathon (RUET CSE Fest 2K27), Mission 01, 10 Dec 2026, 6:00 – 1
 | Language | Python 3.12 | Fast to write rules, data handling and date arithmetic. |
 | Framework | FastAPI + Uvicorn, **1 worker**, asyncio | Holding a request while waiting for a missing seq is simple with asyncio. One worker keeps all state in one process. |
 | State | In memory, one object per `session_id` | Nights are small and short. No database means no extra latency or failure points. |
-| Hosting | Render Starter (paid, always on), `render.yaml` | HTTPS included, deploys on every push, no cold starts. |
+| Hosting | Render free plan + keep-alive ping every 5 min, `render.yaml` | HTTPS included, deploys on every push. The ping stops the free instance sleeping. |
 | Rule compiler | OpenAI structured output; fallback Gemini, then Groq | Runs only on SESSION_START and RULES_UPDATE, cached by rule text. |
 
 Not used: serverless (no shared memory), Redis or Postgres (not needed with one process), Docker (`render.yaml` covers deployment).

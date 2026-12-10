@@ -8,9 +8,10 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 
 - [ ] Repo pushed with `.gitignore` covering `.env*`, `.venv/`, `__pycache__/`
 - [ ] `.env.local` holds `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` (never committed)
-- [ ] Render service created from `render.yaml` (Starter plan, 1 worker)
+- [ ] Render service created from `render.yaml` (free plan, 1 worker)
 - [ ] API keys added in the Render dashboard
 - [ ] Render auto-deploy on push is on
+- [ ] Keep-alive ping on /health every 5 min (UptimeRobot or cron-job.org)
 - [ ] `curl -i https://<url>/health` returns `200 {"status":"ok"}`
 - [ ] Base URL shared with the whole team
 
@@ -293,5 +294,5 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
 - [ ] No commits, no pushes, no redeploys until 14 Dec, 10:00 PM
 - [ ] Render auto-deploy turned off
-- [ ] Render plan and billing active until at least 12 Dec, 10:00 PM
+- [ ] Keep-alive ping running until at least 12 Dec, 10:00 PM
 - [ ] Check `/health` occasionally during the 48-hour evaluation window
