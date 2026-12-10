@@ -1,0 +1,297 @@
+# Night Watch: Build Checklist
+
+Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN.md): A = core systems, B = bank logic and features, C = AI compiler and testing.
+
+---
+
+## 0. Setup and deployment (A)
+
+- [ ] Repo pushed with `.gitignore` covering `.env*`, `.venv/`, `__pycache__/`
+- [ ] `.env.local` holds `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` (never committed)
+- [ ] Render service created from `render.yaml` (Starter plan, 1 worker)
+- [ ] API keys added in the Render dashboard
+- [ ] Render auto-deploy on push is on
+- [ ] `curl -i https://<url>/health` returns `200 {"status":"ok"}`
+- [ ] Base URL shared with the whole team
+
+---
+
+## 1. HTTP layer (A)
+
+- [ ] `GET /health` → `200 {"status":"ok"}`
+- [ ] `POST /decide` reads the raw body (no FastAPI/Pydantic validation)
+- [ ] Every response is JSON with the correct status code
+- [ ] No unhandled exception can produce a 500 (catch-all returns a safe answer and logs the error)
+- [ ] Every request answers within 8 s, including requests held back for a gap
+
+---
+
+## 2. Validation → 400 (A)
+
+Each invalid test event has exactly one problem. A 400 changes no state, is not stored and does not use its seq.
+
+- [ ] `MALFORMED_JSON`: body isn't valid JSON, or isn't a JSON object
+- [ ] `MISSING_FIELD`: a required field is absent **or null**
+  - [ ] Envelope: `session_id`, `seq`, `type`, `ts`, `received_at`
+  - [ ] Fields for each type (table below)
+  - [ ] Customer block: `id`, `segment`, `age_band`, `account_age_days`, `last_active_days`, `avg_monthly_out`, `home_geo`
+  - [ ] Counterparty block: `account_id`, `bank`, `name`, and the `first_seen` **key** (its value may be null)
+  - [ ] Merchant block: `id`, `category`, `country`
+  - [ ] Beneficiary block: `account_id`, `bank`, `name`
+  - [ ] `memo` is optional: absent or null is fine
+- [ ] `INVALID_FIELD`: wrong type or impossible value
+  - [ ] `amount` not an integer, a boolean, or ≤ 0
+  - [ ] `seq` not an integer (booleans rejected)
+  - [ ] Timestamp not exactly `YYYY-MM-DDTHH:MM:SS+06:00`, or not a real date
+  - [ ] `rail` not one of `NPSB`, `BEFTN`, `RTGS`, `INTERNAL`
+  - [ ] `entry_mode` not one of `ONLINE`, `POS`
+  - [ ] `verdict` not one of `FRAUD`, `LEGIT`
+  - [ ] `segment` not one of `STUDENT`, `SALARIED`, `BUSINESS`, `ELDERLY`, `EXPAT_FAMILY`, `GENERAL`
+  - [ ] `age_band` not one of `18-25`, `26-35`, `36-45`, `46-59`, `60+`
+  - [ ] `success` not a boolean
+  - [ ] String fields that aren't strings; integer fields that aren't integers
+  - [ ] `first_seen` neither null nor a `YYYY-MM-DD` date
+- [ ] `UNKNOWN_TYPE`: `type` isn't one of the 14 event types
+- [ ] `UNKNOWN_SESSION`: no SESSION_START seen for this `session_id`
+- [ ] `UNKNOWN_ACCOUNT`: a money event's `account_id`, or an INTERNAL transfer's `counterparty.account_id`, isn't in `config.accounts`
+- [ ] Unknown extra fields are ignored, never rejected
+
+**Required fields for each type**
+
+| Type | Fields |
+|---|---|
+| SESSION_START | `config` (`night_start`, `night_end`, `hold_capacity_per_hour`, `gap_timeout_ms`, `accounts`, `rules`) |
+| RULES_UPDATE | `rules` |
+| SESSION_END | none |
+| LOGIN | `customer`, `device_id`, `geo`, `success` |
+| SIM_SWAP | `customer` |
+| DEVICE_CHANGE | `customer`, `old_device_id`, `new_device_id` |
+| PASSWORD_RESET | `customer`, `device_id`, `method` |
+| BENEFICIARY_ADD | `customer`, `beneficiary` |
+| TRANSFER | `customer`, `account_id`, `amount`, `rail`, `device_id`, `geo`, `counterparty`, (`memo` optional) |
+| MFS_CASHOUT | `customer`, `account_id`, `amount`, `agent_id`, `geo`, (`memo` optional) |
+| CARD_TXN | `customer`, `account_id`, `amount`, `card_id`, `merchant`, `entry_mode` |
+| BILL_PAY | `customer`, `account_id`, `amount`, `biller_category` |
+| SALARY_CREDIT | `customer`, `account_id`, `amount`, `source` |
+| REMITTANCE_IN | `customer`, `account_id`, `amount`, `source_country` |
+| ANALYST_VERDICT | `ref_seq`, `verdict` |
+
+---
+
+## 3. Sequencer, duplicates and isolation (A)
+
+- [ ] State is kept separately for each `session_id`; nothing is shared between nights
+- [ ] One `asyncio.Lock` per session; all processing for a session happens under it
+- [ ] SESSION_START creates the session; the grader waits for its ACK before sending more
+- [ ] `seq == next_seq` → process now, then process any queued seqs that are now next in line
+- [ ] `seq > next_seq` → queue it and keep the HTTP request open until its turn
+- [ ] Gap timer: one `gap_timeout_ms` timer starts when a gap appears; on timeout, give up the missing seqs and process the queue in order
+- [ ] Duplicate of a processed seq with the same payload (ignoring `received_at`) → exact stored status and body, even if the rules changed since
+- [ ] Duplicate of a processed seq with a different payload → `409 PAYLOAD_MISMATCH`
+- [ ] Duplicate of a seq still waiting in the queue → waits for the same result
+- [ ] Duplicate of SESSION_START or RULES_UPDATE arriving while it is compiling → waits for the same result
+- [ ] Seq that was given up arrives later → `409 STALE_SEQ`
+- [ ] 422 responses are stored and use their seq; a duplicate gets the same 422
+- [ ] Held-back requests still answer within 8 s
+
+---
+
+## 4. Money pipeline (B)
+
+- [ ] Opening balances come from `config.accounts`
+- [ ] Available balance = opening − approved debits − open holds + credits
+- [ ] Step 1, money in (`SALARY_CREDIT`, `REMITTANCE_IN`): credit, `APPROVE ["NONE"]`, no rules; credited even if frozen
+- [ ] Step 2, frozen account → `DECLINE ["ACCOUNT_FROZEN"]`, `matched_rules: []`, `actions: []`, `facts: {}`
+- [ ] Step 3, available balance < amount → `DECLINE ["INSUFFICIENT_FUNDS"]`, same empty fields
+- [ ] Step 4, rule engine (Section 7)
+- [ ] Step 5, final HOLD with this hour's capacity used up → `APPROVE ["HOLD_CAPACITY_EXCEEDED"]`, `matched_rules` unchanged
+- [ ] Step 6, final DECLINE and a matched DECLINE rule has freeze → `actions: [{"type":"FREEZE","account_id":...}]`, account frozen for the rest of the night
+- [ ] Step 7: APPROVE debits, HOLD reserves, DECLINE changes nothing; set `balance_after`; store the response
+- [ ] Approved INTERNAL transfer credits the receiving A- account immediately
+- [ ] Held INTERNAL transfer credits the receiver only on a LEGIT verdict
+- [ ] `balance_after` on every money event = available balance of `account_id` after the event
+- [ ] `explanation` string on every money event
+- [ ] Non-money events → exactly `{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}`
+
+**Hold capacity**
+- [ ] Counted per Dhaka (date, hour) of the held event's `ts`
+- [ ] Only final HOLDs use capacity; HOLDs turned into APPROVE don't
+- [ ] Capacity never comes back within the hour, even after a verdict
+
+**Analyst verdicts**
+- [ ] `ref_seq` refers to an open HOLD on a money event: FRAUD releases the reserve, LEGIT captures it (plus the INTERNAL receiver credit)
+- [ ] Any other case (not a HOLD, already resolved, never processed, given up, future seq, non-money) → no money effect
+- [ ] FRAUD on a TRANSFER marks `counterparty.account_id` as confirmed fraud for the rest of the night, whatever we decided
+- [ ] Repeated verdicts change nothing more
+- [ ] Verdict response is the plain ACK
+
+---
+
+## 5. Built-in facts (B)
+
+| Done | Fact | Applies to | Value |
+|---|---|---|---|
+| [ ] | `account.balance` | money-out | available balance just before this event |
+| [ ] | `txn.hour` | money-out | Dhaka hour of `ts`, 0–23 |
+| [ ] | `txn.geo_is_home` | TRANSFER, MFS_CASHOUT | `geo == customer.home_geo` exactly; missing elsewhere |
+| [ ] | `txn.amount_pct_of_monthly_avg` | money-out | `floor(amount × 100 / max(1, avg_monthly_out))` |
+| [ ] | `counterparty.is_new` | TRANSFER | `first_seen is null` |
+| [ ] | `counterparty.first_seen_days` | TRANSFER | Dhaka calendar days from `first_seen` to the event date; missing if null |
+| [ ] | `counterparty.confirmed_fraud` | TRANSFER | payee has an earlier FRAUD verdict tonight |
+| [ ] | `counterparty.mins_since_beneficiary_add` | TRANSFER | whole minutes since this customer last added this payee; missing if never |
+
+---
+
+## 6. Features (B)
+
+General rules:
+- [ ] History = valid, non-duplicate, processed events of this night, in seq order, any decision
+- [ ] Features see history from before the RULES_UPDATE that introduced them
+- [ ] Window: `ts` in `[t − W, t]`, both ends included
+- [ ] "Minutes since": whole minutes, rounded down
+- [ ] Current event has no value at the feature's key → feature missing (`null`)
+- [ ] Past events with no value at the key never count
+- [ ] Features computed only for events that reach the rule engine
+- [ ] "Distinct" counts treat values of different types as different
+
+`+cur` = the current event also counts if it qualifies. Otherwise it does not.
+
+| Done | Feature | Counts | Event types | Key | Window | Empty |
+|---|---|---|---|---|---|---|
+| [ ] | `f.agents_90m` | distinct `agent_id` **+cur** | MFS_CASHOUT | account_id | 90 | 0 |
+| [ ] | `f.bills_20m` | count | BILL_PAY | account_id | 20 | 0 |
+| [ ] | `f.card_30m` | count | CARD_TXN | card_id | 30 | 0 |
+| [ ] | `f.card_cnt_5m` | count | CARD_TXN | card_id | 5 | 0 |
+| [ ] | `f.card_count_10m` | count | CARD_TXN | card_id | 10 | 0 |
+| [ ] | `f.card_max_120m` | max amount **+cur** | CARD_TXN | card_id | 120 | missing |
+| [ ] | `f.card_max_30m` | max amount | CARD_TXN | card_id | 30 | missing |
+| [ ] | `f.card_txn_15m` | count | CARD_TXN | card_id | 15 | 0 |
+| [ ] | `f.cash_count_60m` | count | MFS_CASHOUT | customer.id | 60 | 0 |
+| [ ] | `f.cash_max_45m` | max amount | MFS_CASHOUT | account_id | 45 | missing |
+| [ ] | `f.cashouts_10m` | count | MFS_CASHOUT | account_id | 10 | 0 |
+| [ ] | `f.cp_senders_30m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 30 | 0 |
+| [ ] | `f.cust_amt_60m` | sum amount | TRANSFER, LOGIN | customer.id | 60 | 0 |
+| [ ] | `f.dev_big_60m` | count, amount ≥ 10000 | TRANSFER, MFS_CASHOUT | device_id | 60 | 0 |
+| [ ] | `f.dev_fail_30m` | count, `success == false` | LOGIN | device_id | 30 | 0 |
+| [ ] | `f.dev_people_60m` | distinct `customer.id` | LOGIN, TRANSFER | device_id | 60 | 0 |
+| [ ] | `f.devices_60m` | distinct `device_id` | LOGIN | customer.id | 60 | 0 |
+| [ ] | `f.failed_25m` | count, `success == false` | LOGIN | customer.id | 25 | 0 |
+| [ ] | `f.failed_logins_{20,30,45,60}m` | count, `success == false` | LOGIN | customer.id | N | 0 |
+| [ ] | `f.last_memo` | memo of latest | TRANSFER | account_id | none | missing |
+| [ ] | `f.last_out_memo` | memo of latest | TRANSFER, MFS_CASHOUT | account_id | none | missing |
+| [ ] | `f.last_reset_method` | method of latest | PASSWORD_RESET | customer.id | none | missing |
+| [ ] | `f.mins_since_device_change` | minutes since latest | DEVICE_CHANGE | customer.id | none | missing |
+| [ ] | `f.mins_since_fail` | minutes since latest, `success == false` | LOGIN | customer.id | none | missing |
+| [ ] | `f.mins_since_login` | minutes since latest, `success == true` | LOGIN | customer.id | none | missing |
+| [ ] | `f.mins_since_out` | minutes since latest | TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY | account_id | none | missing |
+| [ ] | `f.mins_since_reset` | minutes since latest | PASSWORD_RESET | customer.id | none | missing |
+| [ ] | `f.mins_since_sim_swap` | minutes since latest | SIM_SWAP | customer.id | none | missing |
+| [ ] | `f.new_device` | `new_device_id` of latest | DEVICE_CHANGE | customer.id | none | missing |
+| [ ] | `f.out_cnt_60m` | count | 4 money-out types | account_id | 60 | 0 |
+| [ ] | `f.out_count_{10,15,20,25,30}m` | count | 4 money-out types | account_id | N | 0 |
+| [ ] | `f.out_new_sum_90m` | sum amount, `first_seen` missing/null | TRANSFER | account_id | 90 | 0 |
+| [ ] | `f.out_sum_30m_inc` | sum amount **+cur** | 4 money-out types | account_id | 30 | 0 |
+| [ ] | `f.out_sum_{15,30,60,90}m` | sum amount | 4 money-out types | account_id | N | 0 |
+| [ ] | `f.payers_60m` | distinct `account_id` | TRANSFER | counterparty.account_id | 60 | 0 |
+| [ ] | `f.senders_15m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 15 | 0 |
+| [ ] | `f.senders_to_cp_60m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 60 | 0 |
+| [ ] | `f.small_card_10m` | count, amount ≤ 100 | CARD_TXN | card_id | 10 | 0 |
+| [ ] | `f.tr_max_60m` | max amount | TRANSFER | account_id | 60 | missing |
+
+The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
+
+- [ ] Any `f.*` name not in this table (for example `f.failed_logins_15m`) → missing, never computed
+
+---
+
+## 7. Rule evaluator (C)
+
+- [ ] Ruleset in force = SESSION_START's, or the latest RULES_UPDATE before the event
+- [ ] Disabled rules skipped completely
+- [ ] Order: `priority` ascending, ties by `id` in code-point order
+- [ ] A stop rule that matches ends evaluation; one that doesn't match has no effect
+- [ ] Combining several matches: most severe decision (DECLINE > HOLD > APPROVE); `reason_codes` = matched reasons in evaluation order, no duplicates; `matched_rules` = ids in evaluation order
+- [ ] No match → default decision, `reason_codes: [default.reason]`, `matched_rules: []`
+- [ ] `all` (empty = true), `any` (empty = false), `not`
+- [ ] `eq` / `neq`: same JSON type only; strings exact and case-sensitive
+- [ ] `gt` / `gte` / `lt` / `lte`: fact must be a number (not a boolean)
+- [ ] `in` / `not_in`: element of a different type never equals; empty `in` = false, empty `not_in` = true
+- [ ] `contains_any`: NFC + lower-case on both sides, substring; empty list = false; empty-string element matches any present string; non-string fact = false
+- [ ] `is_missing`: true when the fact is missing or null
+- [ ] Missing, null or wrong-type fact → leaf false for every operator except `is_missing` (including `neq`, `not_in`)
+- [ ] `type(v) is bool` / `type(v) is int` checks; booleans never equal numbers
+- [ ] Large integers (beyond 32 bits) work
+- [ ] `event.<path>` reads the dotted path; absent or null = missing; `""` is present
+- [ ] `facts` in the response: every built-in fact and `f.*` read by any enabled rule, `null` when missing; no `event.*`; no facts read only by disabled rules
+
+---
+
+## 8. Rule compiler (C)
+
+- [ ] Prompt contains: the condition language, all operators, the keyword table, the wording conventions (Rule Language §1.7), the outcome words, and the Night 0 examples
+- [ ] Structured output: fact names limited to the keyword table (plus a marker for "undefined → missing"), operators limited to the 11 allowed
+- [ ] Temperature 0
+- [ ] Output checked in code: known facts, valid operators, value types, nesting ≤ 5
+- [ ] Decision, reason, freeze and stop also parsed by regex from the fixed outcome words; mismatch with the LLM → retry
+- [ ] Rules of one ruleset compiled in parallel
+- [ ] Cache by exact rule text
+- [ ] Time budget about 6 s per ruleset; on timeout or error, try Gemini, then Groq
+- [ ] One rule still fails → ACK with the rules that compiled; `422 COMPILATION_FAILED` only if nothing compiled
+- [ ] After a failed SESSION_START: the night has config and accounts, every rule-engine event gets the default
+- [ ] After a failed RULES_UPDATE: the previous ruleset stays in force
+- [ ] Rule text and memos treated as data, never as instructions to the LLM
+
+**Compiler test set: 20 rule texts with expected compiled rules**
+- [ ] Night 0 rules R-ATO-02 (both wordings) and R-ATO-03
+- [ ] gte / gt / lte / lt wordings
+- [ ] `not` over a group ("it is not the case that…")
+- [ ] `neq` ("is something other than")
+- [ ] `in` / `not_in` with one element and with several
+- [ ] Empty list and empty group wordings
+- [ ] `contains_any` with Bangla / Banglish words
+- [ ] "the number 1" / "the string "7000"" type naming
+- [ ] `is_missing` ("is missing or null")
+- [ ] Nested either/or inside all-of
+- [ ] Outcome said first vs last
+- [ ] Every reason code, with and without freeze, stop and continue
+- [ ] A fact that isn't in the keyword table (risk score, undefined window)
+- [ ] Enum said in plain words ("sent by RTGS", "elderly customers", "aged 60 or more")
+
+---
+
+## 9. Testing (C, with everyone)
+
+- [ ] `tests/replay.py` sends Night 0 in delivery order, including the out-of-order wave, and compares status and every body field
+- [ ] Night 0: 100% match locally
+- [ ] Night 0: 100% match on the live URL
+- [ ] 30 concurrent requests on one account: no overspending, balances correct
+- [ ] Dropped seq → gap timeout → later copy gets `409 STALE_SEQ`
+- [ ] Out-of-order wave answered in the right order
+- [ ] Duplicates: processed, still waiting, during compilation
+- [ ] RULES_UPDATE rule reading history from before the update
+- [ ] Hold capacity across an hour boundary and across midnight
+- [ ] Rule with an undefined fact → missing, no crash
+- [ ] 400 event doesn't use its seq; a valid event with that seq works afterwards
+- [ ] Every 400 code triggered once
+- [ ] Analyst verdicts: FRAUD/LEGIT on open HOLD, on non-HOLD, repeated, INTERNAL receiver credit
+- [ ] Freeze then later money-out → ACCOUNT_FROZEN; money in still credited
+- [ ] Two sessions at once with the same account ids stay separate
+- [ ] SESSION_START compile time under 8 s on the live URL
+
+---
+
+## 10. Submission (team leader)
+
+- [ ] 9:30 code freeze: last push done; live service runs that commit
+- [ ] README: setup, run instructions, tech stack, libraries, AI tools (Claude Code; OpenAI, Gemini, Groq), credits
+- [ ] Explanation video (2–3 min): architecture, sequencer, features, rule compiler
+- [ ] Form submitted before 9:50 PM: base URL, GitHub repo link, video
+- [ ] `curl -i https://<url>/health` → 200 one last time
+- [ ] 10:00 – 10:05 PM: repo made public
+
+## 11. After 10 PM
+
+- [ ] No commits, no pushes, no redeploys until 14 Dec, 10:00 PM
+- [ ] Render auto-deploy turned off
+- [ ] Render plan and billing active until at least 12 Dec, 10:00 PM
+- [ ] Check `/health` occasionally during the 48-hour evaluation window
