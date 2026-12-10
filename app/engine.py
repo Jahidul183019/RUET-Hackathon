@@ -43,6 +43,8 @@ HTTP response.  No state is mutated for any path that returns an error.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -138,6 +140,34 @@ class NightState:
         self.holds: dict[int, Hold] = {}       # seq -> Hold (open or resolved)
         self.capacity_used: dict[tuple, int] = {}   # (Dhaka date, hour) -> count
         self.confirmed_fraud: set[str] = set()      # counterparty.account_id marked fraud
+
+    # -- early compile --------------------------------------------------------
+    def prefetch(self, event: dict) -> None:
+        """Start compiling a SESSION_START / RULES_UPDATE ruleset the moment its
+        request arrives, before its turn in seq order.
+
+        If it waits behind a gap, the compile runs during the wait instead of
+        after it, so gap + compile can't push it past the time limit. When
+        process() reaches the event, compile_ruleset finds the same texts
+        cached or in flight. Errors are left for process() to report.
+        """
+        etype = event.get("type")
+        if etype == "SESSION_START":
+            rules = (event.get("config") or {}).get("rules")
+        elif etype == "RULES_UPDATE":
+            rules = event.get("rules")
+        else:
+            return
+        if not isinstance(rules, dict):
+            return
+        try:
+            pending = self.compile_ruleset(rules)
+        except Exception:  # noqa: BLE001 - process() compiles again and reports it
+            return
+        if inspect.isawaitable(pending):
+            task = asyncio.ensure_future(pending)
+            _PREFETCHES.add(task)
+            task.add_done_callback(_forget_prefetch)
 
     # -- entry point --------------------------------------------------------
     async def process(self, event: dict) -> tuple[int, dict]:
@@ -363,6 +393,15 @@ def _hour_key(ts: str) -> tuple:
     are read straight off the string -- no timezone maths needed.
     """
     return (ts[0:10], int(ts[11:13]))
+
+
+_PREFETCHES: set = set()  # strong references so running prefetches aren't garbage-collected
+
+
+def _forget_prefetch(task: "asyncio.Future") -> None:
+    _PREFETCHES.discard(task)
+    if not task.cancelled():
+        task.exception()  # retrieved, so a failure isn't logged as "never retrieved"
 
 
 async def _maybe_await(value: Any) -> Any:

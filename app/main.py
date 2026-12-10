@@ -64,6 +64,12 @@ def make_night() -> NightState:
 sessions = SessionManager(make_night)
 
 
+@app.on_event("startup")
+async def warm_compiler() -> None:
+    # In the background so /health answers immediately during startup.
+    asyncio.get_running_loop().create_task(compiler.warm_up())
+
+
 @app.api_route("/health", methods=["GET", "HEAD"])  # HEAD: uptime monitors
 async def health() -> JSONResponse:
     return JSONResponse({"status": "ok"}, status_code=200)

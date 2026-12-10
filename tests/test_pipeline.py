@@ -338,11 +338,90 @@ async def night0():
     ok = sum(r[0] == d["status"] and strip(r[1]) == strip(d["body"]) for d, r in out.values())
     rep("Night 0 end to end (real compiler)", ok == len(out), f"{ok}/{len(out)}")
 
+def _fake_llm(delay, fail=False):
+    """Stand-in for one rule's LLM compile: sleeps, then returns a rule or fails."""
+    calls = []
+
+    async def fake(text, deadline):
+        calls.append(text)
+        await asyncio.sleep(delay)
+        if fail:
+            raise RuntimeError("all providers failed")
+        return {"when": {"all": []}, "then": {"decision": "APPROVE", "reason": "NONE", "freeze": False}, "stop": False}
+    return fake, calls
+
+
+def _rules(text):
+    return {"version": "R2", "default": {"decision": "APPROVE", "reason": "NONE"},
+            "rules": [{"id": "R-1", "priority": 1, "enabled": True, "text": text}]}
+
+
+async def gap_before_rules_update():
+    """A lost event right before a RULES_UPDATE: the compile must run during the gap wait."""
+    from app import compiler
+    real = compiler._compile_text_uncached
+    compiler._compile_text_uncached, calls = _fake_llm(5.5)
+    try:
+        m = SessionManager(lambda: NightState(features.compute_facts, approve, compiler.compile_ruleset))
+        await m.handle(ev(1, "SESSION_START", config=cfg()))
+        t = time.monotonic()
+        # seq 2 never arrives
+        (s3, b3), (s4, b4) = await asyncio.gather(
+            m.handle(ev(3, "RULES_UPDATE", rules=_rules("prefetch test rule A"))), m.handle(tr(4)))
+        dt = time.monotonic() - t
+        rep("lost event before RULES_UPDATE: compile overlaps the gap, both answered in time",
+            s3 == 200 and s4 == 200 and b4["decision"] == "APPROVE" and dt < 6.5 and len(calls) == 1,
+            f"{dt:.2f}s for 1.5 s gap + 5.5 s compile, {len(calls)} LLM compile")
+    finally:
+        compiler._compile_text_uncached = real
+
+
+async def failed_prefetch_not_retried():
+    from app import compiler
+    real = compiler._compile_text_uncached
+    compiler._compile_text_uncached, calls = _fake_llm(3.0, fail=True)
+    try:
+        m = SessionManager(lambda: NightState(features.compute_facts, approve, compiler.compile_ruleset))
+        await m.handle(ev(1, "SESSION_START", config=cfg()))
+        t = time.monotonic()
+        s3, b3 = await m.handle(ev(3, "RULES_UPDATE", rules=_rules("prefetch test rule B")))
+        dt = time.monotonic() - t
+        rep("failed early compile is not started again when the event's turn comes",
+            s3 == 422 and dt < 4.0 and len(calls) == 1, f"{dt:.2f}s, {len(calls)} LLM compile")
+    finally:
+        compiler._compile_text_uncached = real
+
+
+async def engine_error_money_in():
+    def salary(seq):
+        return ev(seq, "SALARY_CREDIT", customer=CUST, account_id="A-1", amount=500, source="ACME")
+
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    night = m.sessions["S"].night
+    real = night._money_in
+
+    def fail_before(event):
+        raise RuntimeError("bug before credit")
+
+    def fail_after(event):
+        real(event)
+        raise RuntimeError("bug after credit")
+
+    night._money_in = fail_before
+    _, b2 = await m.handle(salary(2))
+    night._money_in = fail_after
+    _, b3 = await m.handle(salary(3))
+    rep("engine error on money in: credited exactly once either way",
+        (b2["decision"], b2["balance_after"], b3["balance_after"]) == ("APPROVE", 100500, 101000),
+        f"{b2['balance_after']}, {b3['balance_after']}")
+
 
 async def main():
     cases = [hold_capacity, compile_failure, missing_envelope, gap_timer_reset, cancelled_request, invalid_start,
              rush, drop_and_stale, duplicates, isolation, verdicts, engine_error, freeze_flow, insufficient_funds,
-             internal_approve, hold_capacity_hours, verdict_no_effect, duplicate_during_compile]
+             internal_approve, hold_capacity_hours, verdict_no_effect, duplicate_during_compile,
+             gap_before_rules_update, failed_prefetch_not_retried, engine_error_money_in]
     if "--llm" in sys.argv:
         import tests.test_compiler  # noqa: F401  loads .env.local
         cases.append(night0)

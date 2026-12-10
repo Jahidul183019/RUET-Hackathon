@@ -117,4 +117,14 @@ CASES = [
                        leaf("counterparty.confirmed_fraud", "eq", T),
                        leaf("f.last_reset_method", "eq", "CALL_CENTER")]},
       "then": then("DECLINE", "SOCIAL_ENGINEERING_SCAM"), "stop": T}),
+
+    # event types said by their plain names (Rule Language §2 event-type table)
+    ("event-type-card",
+     "If the event is a card payment and the merchant's country is none of these: \"BD\", hold it for the analysts as card testing and keep checking the rest.",
+     {"when": {"all": [leaf("event.type", "eq", "CARD_TXN"), leaf("event.merchant.country", "not_in", ["BD"])]},
+      "then": then("HOLD", "CARD_TESTING"), "stop": F}),
+    ("event-type-cashout-in",
+     "Decline it as mule activity and don't check any further rules when the event is one of an MFS cash-out or a bill payment and the amount is more than 40000 Taka.",
+     {"when": {"all": [leaf("event.type", "in", ["MFS_CASHOUT", "BILL_PAY"]), leaf("event.amount", "gt", 40000)]},
+      "then": then("DECLINE", "MULE_ACTIVITY"), "stop": T}),
 ]

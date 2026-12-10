@@ -6,6 +6,22 @@ EVENT_TYPES = [
     "SALARY_CREDIT", "SESSION_END", "SESSION_START", "SIM_SWAP", "TRANSFER",
 ]
 
+# Event types: (keyword, plain name and meaning), as in Rule Language §2
+EVENT_TYPE_ROWS = [
+    ("LOGIN", "login. The customer tried to log in, on a device, from a place; success says whether it worked."),
+    ("DEVICE_CHANGE", "device change. The customer moved the account from an old device to a new one."),
+    ("SIM_SWAP", "SIM swap. The customer's SIM card was replaced."),
+    ("PASSWORD_RESET", "password reset. The customer's password was reset, by a method such as SMS_OTP or CALL_CENTER."),
+    ("BENEFICIARY_ADD", "beneficiary add. The customer saved a new payee (beneficiary)."),
+    ("TRANSFER", "transfer. Money sent from the customer's account to a payee account, at this bank or another, over a rail."),
+    ("MFS_CASHOUT", "MFS cash-out. Cash taken out of the customer's account through a mobile financial services agent."),
+    ("CARD_TXN", "card payment. A payment with the customer's card at a merchant, online or at a point of sale."),
+    ("BILL_PAY", "bill payment. A bill paid from the customer's account (electricity, gas, ...)."),
+    ("SALARY_CREDIT", "salary credit. Salary paid into the customer's account."),
+    ("REMITTANCE_IN", "incoming remittance. Money sent into the customer's account from abroad."),
+    ("ANALYST_VERDICT", "analyst verdict. The bank's analysts' verdict (FRAUD or LEGIT) on an earlier event."),
+]
+
 # Event fields: (keyword, meaning)
 EVENT_FIELDS = [
     ("event.type", "The event type, one of the event types."),

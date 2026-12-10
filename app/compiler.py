@@ -12,6 +12,7 @@ Public API
     facts_read(rules) -> list of non-event keywords the rules read (for `facts`).
 
 How one rule text is compiled (stops at the first valid answer):
+    startup      warm_up() opens connections and primes the prompt cache
     t=0          primary OpenAI model (OPENAI_MODEL, OPENAI_REASONING_EFFORT)
     t=HEDGE      + OpenAI fallback model in parallel (or at once if primary failed)
     t=FAILOVER   + Gemini and Groq in parallel (or at once if both OpenAI calls failed)
@@ -50,8 +51,8 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 COMPILE_BUDGET_S = float(os.getenv("COMPILE_BUDGET_S", "6.5"))  # whole ruleset
-HEDGE_DELAY_S = float(os.getenv("COMPILE_HEDGE_DELAY_S", "3.5"))
-FAILOVER_DELAY_S = float(os.getenv("COMPILE_FAILOVER_DELAY_S", "5.0"))
+HEDGE_DELAY_S = float(os.getenv("COMPILE_HEDGE_DELAY_S", "2.5"))
+FAILOVER_DELAY_S = float(os.getenv("COMPILE_FAILOVER_DELAY_S", "4.5"))
 CALL_TIMEOUT_S = 15.0  # per HTTP call; the deadline logic cancels earlier
 
 REASONING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
@@ -273,6 +274,8 @@ def check_compiled(raw: str, text: str) -> dict:
 # ---------------------------------------------------------------- one rule text
 _cache: dict[str, dict] = {}
 _inflight: dict[str, asyncio.Task] = {}
+_failed_at: dict[str, float] = {}  # text -> when its last compile failed
+FAILED_TTL_S = 20.0  # a text that just failed is not retried within this window
 
 
 async def _attempt(name: str, factory, text: str) -> tuple[str, dict]:
@@ -336,6 +339,14 @@ async def _compile_text_uncached(text: str, deadline: float) -> dict:
             task.cancel()
 
 
+def _compile_done(text: str, task: asyncio.Task) -> None:
+    _inflight.pop(text, None)
+    if task.cancelled() or task.exception() is not None:
+        _failed_at[text] = time.monotonic()
+    else:
+        _failed_at.pop(text, None)
+
+
 async def compile_text(text: str, deadline: float | None = None) -> dict:
     """Compile one rule text (cached). Raises on failure."""
     if text in _cache:
@@ -344,9 +355,14 @@ async def compile_text(text: str, deadline: float | None = None) -> dict:
         deadline = time.monotonic() + COMPILE_BUDGET_S
     task = _inflight.get(text)
     if task is None:
+        failed = _failed_at.get(text)
+        if failed is not None and time.monotonic() - failed < FAILED_TTL_S:
+            # Its compile (e.g. the early one started when the request arrived)
+            # just used its whole budget and failed: don't spend another one.
+            raise InvalidCompile("failed moments ago")
         task = asyncio.create_task(_compile_text_uncached(text, deadline))
         _inflight[text] = task
-        task.add_done_callback(lambda t, k=text: _inflight.pop(k, None))
+        task.add_done_callback(lambda t, k=text: _compile_done(k, t))
     result = await asyncio.wait_for(asyncio.shield(task), timeout=max(0.0, deadline - time.monotonic()) + 0.05)
     _cache[text] = result
     return result
@@ -382,6 +398,24 @@ async def compile_ruleset(ruleset: dict, deadline: float | None = None) -> dict:
     }
 
 
+WARMUP_TEXT = "If the amount is 1 Taka or more, approve it with no fraud reason and keep checking the rest."
+
+
+async def warm_up() -> None:
+    """Open provider connections and prime the prompt cache before the first night.
+
+    Compiles one tiny rule through both OpenAI models. Not cached, so a real rule
+    with the same text is unaffected. Failures are only logged.
+    """
+    t0 = time.monotonic()
+    results = await asyncio.gather(
+        _call_openai(OPENAI_MODEL, WARMUP_TEXT), _call_openai(OPENAI_FALLBACK_MODEL, WARMUP_TEXT),
+        return_exceptions=True,
+    )
+    ok = [not isinstance(r, BaseException) for r in results]
+    logger.info("compiler warm-up done in %.2fs (primary ok=%s, fallback ok=%s)", time.monotonic() - t0, *ok)
+
+
 def facts_read(rules: list[dict]) -> list[str]:
     """Built-in facts and features read by these rules, in first-seen order."""
     seen: dict[str, None] = {}
@@ -400,6 +434,6 @@ def facts_read(rules: list[dict]) -> list[str]:
 
 
 __all__ = [
-    "CompilationFailed", "compile_ruleset", "compile_text", "facts_read",
+    "CompilationFailed", "compile_ruleset", "compile_text", "facts_read", "warm_up",
     "check_compiled", "outcome_from_text", "EVENT_FIELD_NAMES",
 ]

@@ -4,7 +4,7 @@ The prompt is identical on every call (only the user message changes), so
 providers can cache its prefix.
 """
 
-from app.keywords import BUILTIN_FACTS, EVENT_FIELDS, FEATURES
+from app.keywords import BUILTIN_FACTS, EVENT_FIELDS, EVENT_TYPE_ROWS, FEATURES
 
 
 def _table(rows):
@@ -52,6 +52,9 @@ stop: true if "don't check any further rules"; false if "keep checking the rest"
 - Watch which features count the current event ("THIS EVENT COUNTS TOO") versus only earlier events, and whether they key on the account, customer, card, device or payee.
 
 # Keywords
+## Event types (the values of event.type; write the keyword, never the plain name)
+{_table(EVENT_TYPE_ROWS)}
+
 ## Event fields (read from the current event)
 {_table(EVENT_FIELDS)}
 

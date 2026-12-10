@@ -94,6 +94,8 @@ Each invalid test event has exactly one problem. A 400 changes no state, is not 
 - [x] Seq that was given up arrives later → `409 STALE_SEQ`
 - [x] 422 responses are stored and use their seq; a duplicate gets the same 422
 - [x] Held-back requests still answer within 8 s
+- [x] RULES_UPDATE / SESSION_START start compiling when the request arrives, so a gap wait and the compile overlap (lost event before RULES_UPDATE answers in ~compile time, not gap + compile)
+- [x] Compiler prompt lists the event types with their plain names ("card payment" → `CARD_TXN`)
 
 ---
 
@@ -211,7 +213,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 - [x] Disabled rules skipped completely
 - [x] Order: `priority` ascending, ties by `id` in code-point order
 - [x] A stop rule that matches ends evaluation; one that doesn't match has no effect
-- [x] Combining several matches: most severe decision (DECLINE > HOLD > APPROVE); `reason_codes` = matched reasons in evaluation order, no duplicates; `matched_rules` = ids in evaluation order
+- [x] Combining several matches: most severe decision (DECLINE > HOLD > APPROVE); `reason_codes` = matched reasons in evaluation order, no duplicates, `NONE` dropped when another reason is present (`["NONE"]` if nothing else); `matched_rules` = ids in evaluation order
 - [x] No match → default decision, `reason_codes: [default.reason]`, `matched_rules: []`
 - [x] `all` (empty = true), `any` (empty = false), `not`
 - [x] `eq` / `neq`: same JSON type only; strings exact and case-sensitive
@@ -264,7 +266,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
 - [x] `tests/replay.py` sends Night 0 in delivery order, including the out-of-order wave, and compares status and every body field
 - [x] Night 0: 100% match locally
-- [ ] Night 0: 100% match on the live URL
+- [x] Night 0: 100% match on the live URL
 - [x] 30 concurrent requests on one account: no overspending, balances correct
 - [x] Dropped seq → gap timeout → later copy gets `409 STALE_SEQ`
 - [x] Out-of-order wave answered in the right order
@@ -277,7 +279,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 - [x] Analyst verdicts: FRAUD/LEGIT on open HOLD, on non-HOLD, repeated, INTERNAL receiver credit
 - [x] Freeze then later money-out → ACCOUNT_FROZEN; money in still credited
 - [x] Two sessions at once with the same account ids stay separate
-- [ ] SESSION_START compile time under 8 s on the live URL
+- [x] SESSION_START compile time under 8 s on the live URL (6.0 s cold before warm-up; ~1.8 s after warm-up locally)
 
 ---
 

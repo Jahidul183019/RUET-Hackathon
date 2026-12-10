@@ -74,23 +74,35 @@ from app.engine import MONEY_EVENTS, MONEY_OUT
 logger = logging.getLogger("night_watch.sequencer")
 
 
-def _safe_answer(night: Any, event: dict) -> dict:
+def _balance(night: Any, event: dict) -> Optional[int]:
+    acct = getattr(night, "accounts", {}).get(event.get("account_id"))
+    return getattr(acct, "available", None)
+
+
+def _safe_answer(night: Any, event: dict, balance_before: Optional[int] = None) -> dict:
     """Fallback answer when the engine raises on an event (a bug on our side).
 
-    Non-money events get the plain ACK. A money event gets DECLINE, which moves
-    no money, with the account's current available balance, so the ledger stays
-    consistent and the night carries on.
+    Non-money events get the plain ACK. Money out gets DECLINE, which moves no
+    money. Money in is always credited (Problem Statement 10.1), so it is
+    credited here unless the engine already did it before failing. Either way
+    the ledger stays consistent and the night carries on.
     """
     ack = {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
-    if event.get("type") not in MONEY_EVENTS:
+    etype = event.get("type")
+    if etype not in MONEY_EVENTS:
         return ack
     acct = getattr(night, "accounts", {}).get(event.get("account_id"))
-    balance = getattr(acct, "available", None)
-    decision = "DECLINE" if event.get("type") in MONEY_OUT else "APPROVE"
+    if etype in MONEY_OUT:
+        decision, note = "DECLINE", "no money moved"
+    else:
+        decision, note = "APPROVE", "the amount was credited"
+        amount = event.get("amount")
+        if acct is not None and isinstance(amount, int) and acct.available == balance_before:
+            acct.available += amount
     return {
         "decision": decision, "reason_codes": ["NONE"], "matched_rules": [], "actions": [],
-        "balance_after": balance, "facts": {},
-        "explanation": "Internal error while processing this event; no money moved.",
+        "balance_after": getattr(acct, "available", None), "facts": {},
+        "explanation": f"Internal error while processing this event; {note}.",
     }
 
 
@@ -140,6 +152,9 @@ class Session:
                 # pump process it when it becomes contiguous.
                 fut = asyncio.get_running_loop().create_future()
                 self.waiting[seq] = (event, fut)
+                prefetch = getattr(self.night, "prefetch", None)
+                if prefetch is not None:
+                    prefetch(event)                  # compile now, even if a gap holds it back
                 self._ensure_gap_timer()
                 self._ensure_pump()
 
@@ -166,11 +181,12 @@ class Session:
                 event, fut = self.waiting.pop(self.next_seq)
                 # Lock held across process(): serialises the night and makes a
                 # duplicate arriving mid-compile wait for this answer.
+                balance_before = _balance(self.night, event)
                 try:
                     status, body = await self.night.process(event)
                 except Exception:  # noqa: BLE001 - never let one bad event hang the night
                     logger.exception("engine error on session %s seq %s", self.session_id, event["seq"])
-                    status, body = 200, _safe_answer(self.night, event)
+                    status, body = 200, _safe_answer(self.night, event, balance_before)
                 self.processed[event["seq"]] = (_strip(event), status, body)
                 self.next_seq = event["seq"] + 1
                 if not fut.done():                   # may be cancelled if the request went away
