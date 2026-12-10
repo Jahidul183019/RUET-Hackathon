@@ -6,23 +6,23 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 
 ## 0. Setup and deployment (A)
 
-- [ ] Repo pushed with `.gitignore` covering `.env*`, `.venv/`, `__pycache__/`
+- [x] Repo pushed with `.gitignore` covering `.env*`, `.venv/`, `__pycache__/`
 - [ ] `.env.local` holds `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` (never committed)
-- [ ] Render service created from `render.yaml` (free plan, 1 worker)
-- [ ] API keys added in the Render dashboard
-- [ ] Render auto-deploy on push is on
+- [x] Render service created from `render.yaml` (free plan, 1 worker)
+- [x] API keys added in the Render dashboard
+- [x] Render auto-deploy on push is on
 - [ ] Keep-alive ping on /health every 5 min (UptimeRobot or cron-job.org)
-- [ ] `curl -i https://<url>/health` returns `200 {"status":"ok"}`
+- [x] `curl -i https://<url>/health` returns `200 {"status":"ok"}`
 - [ ] Base URL shared with the whole team
 
 ---
 
 ## 1. HTTP layer (A)
 
-- [ ] `GET /health` → `200 {"status":"ok"}`
-- [ ] `POST /decide` reads the raw body (no FastAPI/Pydantic validation)
+- [x] `GET /health` → `200 {"status":"ok"}`
+- [x] `POST /decide` reads the raw body (no FastAPI/Pydantic validation)
 - [ ] Every response is JSON with the correct status code
-- [ ] No unhandled exception can produce a 500 (catch-all returns a safe answer and logs the error)
+- [x] No unhandled exception can produce a 500 (catch-all returns a safe answer and logs the error)
 - [ ] Every request answers within 8 s, including requests held back for a gap
 
 ---
@@ -31,31 +31,31 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 
 Each invalid test event has exactly one problem. A 400 changes no state, is not stored and does not use its seq.
 
-- [ ] `MALFORMED_JSON`: body isn't valid JSON, or isn't a JSON object
+- [x] `MALFORMED_JSON`: body isn't valid JSON, or isn't a JSON object
 - [ ] `MISSING_FIELD`: a required field is absent **or null**
-  - [ ] Envelope: `session_id`, `seq`, `type`, `ts`, `received_at`
+  - [x] Envelope: `session_id`, `seq`, `type`, `ts`, `received_at`
   - [ ] Fields for each type (table below)
   - [ ] Customer block: `id`, `segment`, `age_band`, `account_age_days`, `last_active_days`, `avg_monthly_out`, `home_geo`
-  - [ ] Counterparty block: `account_id`, `bank`, `name`, and the `first_seen` **key** (its value may be null)
+  - [x] Counterparty block: `account_id`, `bank`, `name`, and the `first_seen` **key** (its value may be null)
   - [ ] Merchant block: `id`, `category`, `country`
   - [ ] Beneficiary block: `account_id`, `bank`, `name`
-  - [ ] `memo` is optional: absent or null is fine
+  - [x] `memo` is optional: absent or null is fine
 - [ ] `INVALID_FIELD`: wrong type or impossible value
-  - [ ] `amount` not an integer, a boolean, or ≤ 0
-  - [ ] `seq` not an integer (booleans rejected)
+  - [x] `amount` not an integer, a boolean, or ≤ 0
+  - [x] `seq` not an integer (booleans rejected)
   - [ ] Timestamp not exactly `YYYY-MM-DDTHH:MM:SS+06:00`, or not a real date
   - [ ] `rail` not one of `NPSB`, `BEFTN`, `RTGS`, `INTERNAL`
   - [ ] `entry_mode` not one of `ONLINE`, `POS`
   - [ ] `verdict` not one of `FRAUD`, `LEGIT`
-  - [ ] `segment` not one of `STUDENT`, `SALARIED`, `BUSINESS`, `ELDERLY`, `EXPAT_FAMILY`, `GENERAL`
+  - [x] `segment` not one of `STUDENT`, `SALARIED`, `BUSINESS`, `ELDERLY`, `EXPAT_FAMILY`, `GENERAL`
   - [ ] `age_band` not one of `18-25`, `26-35`, `36-45`, `46-59`, `60+`
   - [ ] `success` not a boolean
   - [ ] String fields that aren't strings; integer fields that aren't integers
   - [ ] `first_seen` neither null nor a `YYYY-MM-DD` date
-- [ ] `UNKNOWN_TYPE`: `type` isn't one of the 14 event types
+- [x] `UNKNOWN_TYPE`: `type` isn't one of the 14 event types
 - [ ] `UNKNOWN_SESSION`: no SESSION_START seen for this `session_id`
 - [ ] `UNKNOWN_ACCOUNT`: a money event's `account_id`, or an INTERNAL transfer's `counterparty.account_id`, isn't in `config.accounts`
-- [ ] Unknown extra fields are ignored, never rejected
+- [x] Unknown extra fields are ignored, never rejected
 
 **Required fields for each type**
 
@@ -132,28 +132,28 @@ Each invalid test event has exactly one problem. A 400 changes no state, is not 
 
 | Done | Fact | Applies to | Value |
 |---|---|---|---|
-| [ ] | `account.balance` | money-out | available balance just before this event |
-| [ ] | `txn.hour` | money-out | Dhaka hour of `ts`, 0–23 |
-| [ ] | `txn.geo_is_home` | TRANSFER, MFS_CASHOUT | `geo == customer.home_geo` exactly; missing elsewhere |
-| [ ] | `txn.amount_pct_of_monthly_avg` | money-out | `floor(amount × 100 / max(1, avg_monthly_out))` |
-| [ ] | `counterparty.is_new` | TRANSFER | `first_seen is null` |
-| [ ] | `counterparty.first_seen_days` | TRANSFER | Dhaka calendar days from `first_seen` to the event date; missing if null |
-| [ ] | `counterparty.confirmed_fraud` | TRANSFER | payee has an earlier FRAUD verdict tonight |
-| [ ] | `counterparty.mins_since_beneficiary_add` | TRANSFER | whole minutes since this customer last added this payee; missing if never |
+| [x] | `account.balance` | money-out | available balance just before this event |
+| [x] | `txn.hour` | money-out | Dhaka hour of `ts`, 0–23 |
+| [x] | `txn.geo_is_home` | TRANSFER, MFS_CASHOUT | `geo == customer.home_geo` exactly; missing elsewhere |
+| [x] | `txn.amount_pct_of_monthly_avg` | money-out | `floor(amount × 100 / max(1, avg_monthly_out))` |
+| [x] | `counterparty.is_new` | TRANSFER | `first_seen is null` |
+| [x] | `counterparty.first_seen_days` | TRANSFER | Dhaka calendar days from `first_seen` to the event date; missing if null |
+| [x] | `counterparty.confirmed_fraud` | TRANSFER | payee has an earlier FRAUD verdict tonight |
+| [x] | `counterparty.mins_since_beneficiary_add` | TRANSFER | whole minutes since this customer last added this payee; missing if never |
 
 ---
 
 ## 6. Features (B)
 
 General rules:
-- [ ] History = valid, non-duplicate, processed events of this night, in seq order, any decision
-- [ ] Features see history from before the RULES_UPDATE that introduced them
-- [ ] Window: `ts` in `[t − W, t]`, both ends included
-- [ ] "Minutes since": whole minutes, rounded down
-- [ ] Current event has no value at the feature's key → feature missing (`null`)
-- [ ] Past events with no value at the key never count
-- [ ] Features computed only for events that reach the rule engine
-- [ ] "Distinct" counts treat values of different types as different
+- [x] History = valid, non-duplicate, processed events of this night, in seq order, any decision
+- [x] Features see history from before the RULES_UPDATE that introduced them
+- [x] Window: `ts` in `[t − W, t]`, both ends included
+- [x] "Minutes since": whole minutes, rounded down
+- [x] Current event has no value at the feature's key → feature missing (`null`)
+- [x] Past events with no value at the key never count
+- [x] Features computed only for events that reach the rule engine
+- [x] "Distinct" counts treat values of different types as different
 
 `+cur` = the current event also counts if it qualifies. Otherwise it does not.
 
@@ -161,7 +161,7 @@ General rules:
 |---|---|---|---|---|---|---|
 | [ ] | `f.agents_90m` | distinct `agent_id` **+cur** | MFS_CASHOUT | account_id | 90 | 0 |
 | [ ] | `f.bills_20m` | count | BILL_PAY | account_id | 20 | 0 |
-| [ ] | `f.card_30m` | count | CARD_TXN | card_id | 30 | 0 |
+| [x] | `f.card_30m` | count | CARD_TXN | card_id | 30 | 0 |
 | [ ] | `f.card_cnt_5m` | count | CARD_TXN | card_id | 5 | 0 |
 | [ ] | `f.card_count_10m` | count | CARD_TXN | card_id | 10 | 0 |
 | [ ] | `f.card_max_120m` | max amount **+cur** | CARD_TXN | card_id | 120 | missing |
@@ -173,12 +173,12 @@ General rules:
 | [ ] | `f.cp_senders_30m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 30 | 0 |
 | [ ] | `f.cust_amt_60m` | sum amount | TRANSFER, LOGIN | customer.id | 60 | 0 |
 | [ ] | `f.dev_big_60m` | count, amount ≥ 10000 | TRANSFER, MFS_CASHOUT | device_id | 60 | 0 |
-| [ ] | `f.dev_fail_30m` | count, `success == false` | LOGIN | device_id | 30 | 0 |
+| [x] | `f.dev_fail_30m` | count, `success == false` | LOGIN | device_id | 30 | 0 |
 | [ ] | `f.dev_people_60m` | distinct `customer.id` | LOGIN, TRANSFER | device_id | 60 | 0 |
 | [ ] | `f.devices_60m` | distinct `device_id` | LOGIN | customer.id | 60 | 0 |
 | [ ] | `f.failed_25m` | count, `success == false` | LOGIN | customer.id | 25 | 0 |
-| [ ] | `f.failed_logins_{20,30,45,60}m` | count, `success == false` | LOGIN | customer.id | N | 0 |
-| [ ] | `f.last_memo` | memo of latest | TRANSFER | account_id | none | missing |
+| [x] | `f.failed_logins_{20,30,45,60}m` | count, `success == false` | LOGIN | customer.id | N | 0 |
+| [x] | `f.last_memo` | memo of latest | TRANSFER | account_id | none | missing |
 | [ ] | `f.last_out_memo` | memo of latest | TRANSFER, MFS_CASHOUT | account_id | none | missing |
 | [ ] | `f.last_reset_method` | method of latest | PASSWORD_RESET | customer.id | none | missing |
 | [ ] | `f.mins_since_device_change` | minutes since latest | DEVICE_CHANGE | customer.id | none | missing |
@@ -186,77 +186,77 @@ General rules:
 | [ ] | `f.mins_since_login` | minutes since latest, `success == true` | LOGIN | customer.id | none | missing |
 | [ ] | `f.mins_since_out` | minutes since latest | TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY | account_id | none | missing |
 | [ ] | `f.mins_since_reset` | minutes since latest | PASSWORD_RESET | customer.id | none | missing |
-| [ ] | `f.mins_since_sim_swap` | minutes since latest | SIM_SWAP | customer.id | none | missing |
+| [x] | `f.mins_since_sim_swap` | minutes since latest | SIM_SWAP | customer.id | none | missing |
 | [ ] | `f.new_device` | `new_device_id` of latest | DEVICE_CHANGE | customer.id | none | missing |
 | [ ] | `f.out_cnt_60m` | count | 4 money-out types | account_id | 60 | 0 |
-| [ ] | `f.out_count_{10,15,20,25,30}m` | count | 4 money-out types | account_id | N | 0 |
+| [x] | `f.out_count_{10,15,20,25,30}m` | count | 4 money-out types | account_id | N | 0 |
 | [ ] | `f.out_new_sum_90m` | sum amount, `first_seen` missing/null | TRANSFER | account_id | 90 | 0 |
-| [ ] | `f.out_sum_30m_inc` | sum amount **+cur** | 4 money-out types | account_id | 30 | 0 |
-| [ ] | `f.out_sum_{15,30,60,90}m` | sum amount | 4 money-out types | account_id | N | 0 |
-| [ ] | `f.payers_60m` | distinct `account_id` | TRANSFER | counterparty.account_id | 60 | 0 |
-| [ ] | `f.senders_15m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 15 | 0 |
+| [x] | `f.out_sum_30m_inc` | sum amount **+cur** | 4 money-out types | account_id | 30 | 0 |
+| [x] | `f.out_sum_{15,30,60,90}m` | sum amount | 4 money-out types | account_id | N | 0 |
+| [x] | `f.payers_60m` | distinct `account_id` | TRANSFER | counterparty.account_id | 60 | 0 |
+| [x] | `f.senders_15m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 15 | 0 |
 | [ ] | `f.senders_to_cp_60m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 60 | 0 |
 | [ ] | `f.small_card_10m` | count, amount ≤ 100 | CARD_TXN | card_id | 10 | 0 |
-| [ ] | `f.tr_max_60m` | max amount | TRANSFER | account_id | 60 | missing |
+| [x] | `f.tr_max_60m` | max amount | TRANSFER | account_id | 60 | missing |
 
 The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
-- [ ] Any `f.*` name not in this table (for example `f.failed_logins_15m`) → missing, never computed
+- [x] Any `f.*` name not in this table (for example `f.failed_logins_15m`) → missing, never computed
 
 ---
 
 ## 7. Rule evaluator (C)
 
 - [ ] Ruleset in force = SESSION_START's, or the latest RULES_UPDATE before the event
-- [ ] Disabled rules skipped completely
-- [ ] Order: `priority` ascending, ties by `id` in code-point order
-- [ ] A stop rule that matches ends evaluation; one that doesn't match has no effect
-- [ ] Combining several matches: most severe decision (DECLINE > HOLD > APPROVE); `reason_codes` = matched reasons in evaluation order, no duplicates; `matched_rules` = ids in evaluation order
-- [ ] No match → default decision, `reason_codes: [default.reason]`, `matched_rules: []`
-- [ ] `all` (empty = true), `any` (empty = false), `not`
-- [ ] `eq` / `neq`: same JSON type only; strings exact and case-sensitive
-- [ ] `gt` / `gte` / `lt` / `lte`: fact must be a number (not a boolean)
-- [ ] `in` / `not_in`: element of a different type never equals; empty `in` = false, empty `not_in` = true
-- [ ] `contains_any`: NFC + lower-case on both sides, substring; empty list = false; empty-string element matches any present string; non-string fact = false
-- [ ] `is_missing`: true when the fact is missing or null
-- [ ] Missing, null or wrong-type fact → leaf false for every operator except `is_missing` (including `neq`, `not_in`)
-- [ ] `type(v) is bool` / `type(v) is int` checks; booleans never equal numbers
-- [ ] Large integers (beyond 32 bits) work
-- [ ] `event.<path>` reads the dotted path; absent or null = missing; `""` is present
-- [ ] `facts` in the response: every built-in fact and `f.*` read by any enabled rule, `null` when missing; no `event.*`; no facts read only by disabled rules
+- [x] Disabled rules skipped completely
+- [x] Order: `priority` ascending, ties by `id` in code-point order
+- [x] A stop rule that matches ends evaluation; one that doesn't match has no effect
+- [x] Combining several matches: most severe decision (DECLINE > HOLD > APPROVE); `reason_codes` = matched reasons in evaluation order, no duplicates; `matched_rules` = ids in evaluation order
+- [x] No match → default decision, `reason_codes: [default.reason]`, `matched_rules: []`
+- [x] `all` (empty = true), `any` (empty = false), `not`
+- [x] `eq` / `neq`: same JSON type only; strings exact and case-sensitive
+- [x] `gt` / `gte` / `lt` / `lte`: fact must be a number (not a boolean)
+- [x] `in` / `not_in`: element of a different type never equals; empty `in` = false, empty `not_in` = true
+- [x] `contains_any`: NFC + lower-case on both sides, substring; empty list = false; empty-string element matches any present string; non-string fact = false
+- [x] `is_missing`: true when the fact is missing or null
+- [x] Missing, null or wrong-type fact → leaf false for every operator except `is_missing` (including `neq`, `not_in`)
+- [x] `type(v) is bool` / `type(v) is int` checks; booleans never equal numbers
+- [x] Large integers (beyond 32 bits) work
+- [x] `event.<path>` reads the dotted path; absent or null = missing; `""` is present
+- [x] `facts` in the response: every built-in fact and `f.*` read by any enabled rule, `null` when missing; no `event.*`; no facts read only by disabled rules
 
 ---
 
 ## 8. Rule compiler (C)
 
-- [ ] Prompt contains: the condition language, all operators, the keyword table, the wording conventions (Rule Language §1.7), the outcome words, and the Night 0 examples
-- [ ] Structured output: fact names limited to the keyword table (plus a marker for "undefined → missing"), operators limited to the 11 allowed
-- [ ] Temperature 0
-- [ ] Output checked in code: known facts, valid operators, value types, nesting ≤ 5
-- [ ] Decision, reason, freeze and stop also parsed by regex from the fixed outcome words; mismatch with the LLM → retry
-- [ ] Rules of one ruleset compiled in parallel
-- [ ] Cache by exact rule text
-- [ ] Time budget about 6 s per ruleset; on timeout or error, try Gemini, then Groq
-- [ ] One rule still fails → ACK with the rules that compiled; `422 COMPILATION_FAILED` only if nothing compiled
+- [x] Prompt contains: the condition language, all operators, the keyword table, the wording conventions (Rule Language §1.7), the outcome words, and the Night 0 examples
+- [x] JSON output; fact names (keyword table or `UNDEFINED`), operators and value types enforced in code
+- [x] Temperature 0 on non-reasoning models (`gpt-4.1`, Gemini, Groq); `gpt-5.6-sol` uses low reasoning effort
+- [x] Output checked in code: known facts, valid operators, value types, nesting ≤ 5
+- [x] Decision, reason, freeze and stop also parsed by regex from the fixed outcome words; mismatch with the LLM → retry
+- [x] Rules of one ruleset compiled in parallel
+- [x] Cache by exact rule text
+- [x] Time budget about 6 s per ruleset; on timeout or error, try Gemini, then Groq
+- [x] One rule still fails → ACK with the rules that compiled; `422 COMPILATION_FAILED` only if nothing compiled
 - [ ] After a failed SESSION_START: the night has config and accounts, every rule-engine event gets the default
 - [ ] After a failed RULES_UPDATE: the previous ruleset stays in force
-- [ ] Rule text and memos treated as data, never as instructions to the LLM
+- [x] Rule text and memos treated as data, never as instructions to the LLM
 
 **Compiler test set: 20 rule texts with expected compiled rules**
-- [ ] Night 0 rules R-ATO-02 (both wordings) and R-ATO-03
-- [ ] gte / gt / lte / lt wordings
-- [ ] `not` over a group ("it is not the case that…")
-- [ ] `neq` ("is something other than")
-- [ ] `in` / `not_in` with one element and with several
-- [ ] Empty list and empty group wordings
-- [ ] `contains_any` with Bangla / Banglish words
-- [ ] "the number 1" / "the string "7000"" type naming
-- [ ] `is_missing` ("is missing or null")
-- [ ] Nested either/or inside all-of
-- [ ] Outcome said first vs last
-- [ ] Every reason code, with and without freeze, stop and continue
-- [ ] A fact that isn't in the keyword table (risk score, undefined window)
-- [ ] Enum said in plain words ("sent by RTGS", "elderly customers", "aged 60 or more")
+- [x] Night 0 rules R-ATO-02 (both wordings) and R-ATO-03
+- [x] gte / gt / lte / lt wordings
+- [x] `not` over a group ("it is not the case that…")
+- [x] `neq` ("is something other than")
+- [x] `in` / `not_in` with one element and with several
+- [x] Empty list and empty group wordings
+- [x] `contains_any` with Bangla / Banglish words
+- [x] "the number 1" / "the string "7000"" type naming
+- [x] `is_missing` ("is missing or null")
+- [x] Nested either/or inside all-of
+- [x] Outcome said first vs last
+- [x] Every reason code, with and without freeze, stop and continue
+- [x] A fact that isn't in the keyword table (risk score, undefined window)
+- [x] Enum said in plain words ("sent by RTGS", "elderly customers", "aged 60 or more")
 
 ---
 
