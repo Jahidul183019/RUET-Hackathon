@@ -161,44 +161,44 @@ General rules:
 
 | Done | Feature | Counts | Event types | Key | Window | Empty |
 |---|---|---|---|---|---|---|
-| [ ] | `f.agents_90m` | distinct `agent_id` **+cur** | MFS_CASHOUT | account_id | 90 | 0 |
-| [ ] | `f.bills_20m` | count | BILL_PAY | account_id | 20 | 0 |
+| [x] | `f.agents_90m` | distinct `agent_id` **+cur** | MFS_CASHOUT | account_id | 90 | 0 |
+| [x] | `f.bills_20m` | count | BILL_PAY | account_id | 20 | 0 |
 | [x] | `f.card_30m` | count | CARD_TXN | card_id | 30 | 0 |
-| [ ] | `f.card_cnt_5m` | count | CARD_TXN | card_id | 5 | 0 |
-| [ ] | `f.card_count_10m` | count | CARD_TXN | card_id | 10 | 0 |
-| [ ] | `f.card_max_120m` | max amount **+cur** | CARD_TXN | card_id | 120 | missing |
-| [ ] | `f.card_max_30m` | max amount | CARD_TXN | card_id | 30 | missing |
-| [ ] | `f.card_txn_15m` | count | CARD_TXN | card_id | 15 | 0 |
-| [ ] | `f.cash_count_60m` | count | MFS_CASHOUT | customer.id | 60 | 0 |
-| [ ] | `f.cash_max_45m` | max amount | MFS_CASHOUT | account_id | 45 | missing |
-| [ ] | `f.cashouts_10m` | count | MFS_CASHOUT | account_id | 10 | 0 |
-| [ ] | `f.cp_senders_30m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 30 | 0 |
-| [ ] | `f.cust_amt_60m` | sum amount | TRANSFER, LOGIN | customer.id | 60 | 0 |
-| [ ] | `f.dev_big_60m` | count, amount ≥ 10000 | TRANSFER, MFS_CASHOUT | device_id | 60 | 0 |
+| [x] | `f.card_cnt_5m` | count | CARD_TXN | card_id | 5 | 0 |
+| [x] | `f.card_count_10m` | count | CARD_TXN | card_id | 10 | 0 |
+| [x] | `f.card_max_120m` | max amount **+cur** | CARD_TXN | card_id | 120 | missing |
+| [x] | `f.card_max_30m` | max amount | CARD_TXN | card_id | 30 | missing |
+| [x] | `f.card_txn_15m` | count | CARD_TXN | card_id | 15 | 0 |
+| [x] | `f.cash_count_60m` | count | MFS_CASHOUT | customer.id | 60 | 0 |
+| [x] | `f.cash_max_45m` | max amount | MFS_CASHOUT | account_id | 45 | missing |
+| [x] | `f.cashouts_10m` | count | MFS_CASHOUT | account_id | 10 | 0 |
+| [x] | `f.cp_senders_30m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 30 | 0 |
+| [x] | `f.cust_amt_60m` | sum amount | TRANSFER, LOGIN | customer.id | 60 | 0 |
+| [x] | `f.dev_big_60m` | count, amount ≥ 10000 | TRANSFER, MFS_CASHOUT | device_id | 60 | 0 |
 | [x] | `f.dev_fail_30m` | count, `success == false` | LOGIN | device_id | 30 | 0 |
-| [ ] | `f.dev_people_60m` | distinct `customer.id` | LOGIN, TRANSFER | device_id | 60 | 0 |
-| [ ] | `f.devices_60m` | distinct `device_id` | LOGIN | customer.id | 60 | 0 |
-| [ ] | `f.failed_25m` | count, `success == false` | LOGIN | customer.id | 25 | 0 |
+| [x] | `f.dev_people_60m` | distinct `customer.id` | LOGIN, TRANSFER | device_id | 60 | 0 |
+| [x] | `f.devices_60m` | distinct `device_id` | LOGIN | customer.id | 60 | 0 |
+| [x] | `f.failed_25m` | count, `success == false` | LOGIN | customer.id | 25 | 0 |
 | [x] | `f.failed_logins_{20,30,45,60}m` | count, `success == false` | LOGIN | customer.id | N | 0 |
 | [x] | `f.last_memo` | memo of latest | TRANSFER | account_id | none | missing |
-| [ ] | `f.last_out_memo` | memo of latest | TRANSFER, MFS_CASHOUT | account_id | none | missing |
-| [ ] | `f.last_reset_method` | method of latest | PASSWORD_RESET | customer.id | none | missing |
-| [ ] | `f.mins_since_device_change` | minutes since latest | DEVICE_CHANGE | customer.id | none | missing |
-| [ ] | `f.mins_since_fail` | minutes since latest, `success == false` | LOGIN | customer.id | none | missing |
-| [ ] | `f.mins_since_login` | minutes since latest, `success == true` | LOGIN | customer.id | none | missing |
-| [ ] | `f.mins_since_out` | minutes since latest | TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY | account_id | none | missing |
-| [ ] | `f.mins_since_reset` | minutes since latest | PASSWORD_RESET | customer.id | none | missing |
+| [x] | `f.last_out_memo` | memo of latest | TRANSFER, MFS_CASHOUT | account_id | none | missing |
+| [x] | `f.last_reset_method` | method of latest | PASSWORD_RESET | customer.id | none | missing |
+| [x] | `f.mins_since_device_change` | minutes since latest | DEVICE_CHANGE | customer.id | none | missing |
+| [x] | `f.mins_since_fail` | minutes since latest, `success == false` | LOGIN | customer.id | none | missing |
+| [x] | `f.mins_since_login` | minutes since latest, `success == true` | LOGIN | customer.id | none | missing |
+| [x] | `f.mins_since_out` | minutes since latest | TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY | account_id | none | missing |
+| [x] | `f.mins_since_reset` | minutes since latest | PASSWORD_RESET | customer.id | none | missing |
 | [x] | `f.mins_since_sim_swap` | minutes since latest | SIM_SWAP | customer.id | none | missing |
-| [ ] | `f.new_device` | `new_device_id` of latest | DEVICE_CHANGE | customer.id | none | missing |
-| [ ] | `f.out_cnt_60m` | count | 4 money-out types | account_id | 60 | 0 |
+| [x] | `f.new_device` | `new_device_id` of latest | DEVICE_CHANGE | customer.id | none | missing |
+| [x] | `f.out_cnt_60m` | count | 4 money-out types | account_id | 60 | 0 |
 | [x] | `f.out_count_{10,15,20,25,30}m` | count | 4 money-out types | account_id | N | 0 |
-| [ ] | `f.out_new_sum_90m` | sum amount, `first_seen` missing/null | TRANSFER | account_id | 90 | 0 |
+| [x] | `f.out_new_sum_90m` | sum amount, `first_seen` missing/null | TRANSFER | account_id | 90 | 0 |
 | [x] | `f.out_sum_30m_inc` | sum amount **+cur** | 4 money-out types | account_id | 30 | 0 |
 | [x] | `f.out_sum_{15,30,60,90}m` | sum amount | 4 money-out types | account_id | N | 0 |
 | [x] | `f.payers_60m` | distinct `account_id` | TRANSFER | counterparty.account_id | 60 | 0 |
 | [x] | `f.senders_15m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 15 | 0 |
-| [ ] | `f.senders_to_cp_60m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 60 | 0 |
-| [ ] | `f.small_card_10m` | count, amount ≤ 100 | CARD_TXN | card_id | 10 | 0 |
+| [x] | `f.senders_to_cp_60m` | distinct `account_id` **+cur** | TRANSFER | counterparty.account_id | 60 | 0 |
+| [x] | `f.small_card_10m` | count, amount ≤ 100 | CARD_TXN | card_id | 10 | 0 |
 | [x] | `f.tr_max_60m` | max amount | TRANSFER | account_id | 60 | missing |
 
 The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
@@ -241,7 +241,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 - [x] Time budget about 6 s per ruleset; on timeout or error, try Gemini, then Groq
 - [x] One rule still fails → ACK with the rules that compiled; `422 COMPILATION_FAILED` only if nothing compiled
 - [x] After a failed SESSION_START: the night has config and accounts, every rule-engine event gets the default
-- [ ] After a failed RULES_UPDATE: the previous ruleset stays in force
+- [x] After a failed RULES_UPDATE: the previous ruleset stays in force
 - [x] Rule text and memos treated as data, never as instructions to the LLM
 
 **Compiler test set: 20 rule texts with expected compiled rules**
@@ -274,7 +274,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 - [x] RULES_UPDATE rule reading history from before the update
 - [x] Hold capacity across an hour boundary and across midnight
 - [x] Rule with an undefined fact → missing, no crash
-- [ ] 400 event doesn't use its seq; a valid event with that seq works afterwards
+- [x] 400 event doesn't use its seq; a valid event with that seq works afterwards
 - [x] Every 400 code triggered once
 - [x] Analyst verdicts: FRAUD/LEGIT on open HOLD, on non-HOLD, repeated, INTERNAL receiver credit
 - [x] Freeze then later money-out → ACCOUNT_FROZEN; money in still credited

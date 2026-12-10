@@ -417,11 +417,34 @@ async def engine_error_money_in():
         f"{b2['balance_after']}, {b3['balance_after']}")
 
 
+async def failed_update_keeps_ruleset():
+    from app.compiler import CompilationFailed
+    hold_rule = {"id": "R-HOLD", "priority": 1, "when": {"fact": "event.amount", "op": "gte", "value": 1},
+                 "then": {"decision": "HOLD", "reason": "MULE_ACTIVITY", "freeze": False}, "stop": False}
+
+    async def comp(r):
+        if r["version"] == "BAD":
+            raise CompilationFailed("nothing compiled")
+        return {"version": r["version"], "default": r["default"], "rules": [hold_rule], "failed": []}
+
+    m = mgr(evaluator.evaluate, comp)
+    await m.handle(ev(1, "SESSION_START", config=cfg(cap=5)))
+    bad = {"version": "BAD", "default": {"decision": "DECLINE", "reason": "NONE"}, "rules": []}
+    s2, b2 = await m.handle(ev(2, "RULES_UPDATE", rules=bad))
+    _, b3 = await m.handle(tr(3))
+    rep("failed RULES_UPDATE -> 422, previous ruleset and default stay in force",
+        (s2, b2) == (422, {"error": "COMPILATION_FAILED"})
+        and (b3["decision"], b3["matched_rules"]) == ("HOLD", ["R-HOLD"])
+        and m.sessions["S"].night.default["decision"] == "APPROVE",
+        f"{s2} {b3['decision']} {b3['matched_rules']}")
+
+
 async def main():
     cases = [hold_capacity, compile_failure, missing_envelope, gap_timer_reset, cancelled_request, invalid_start,
              rush, drop_and_stale, duplicates, isolation, verdicts, engine_error, freeze_flow, insufficient_funds,
              internal_approve, hold_capacity_hours, verdict_no_effect, duplicate_during_compile,
-             gap_before_rules_update, failed_prefetch_not_retried, engine_error_money_in]
+             gap_before_rules_update, failed_prefetch_not_retried, engine_error_money_in,
+             failed_update_keeps_ruleset]
     if "--llm" in sys.argv:
         import tests.test_compiler  # noqa: F401  loads .env.local
         cases.append(night0)
