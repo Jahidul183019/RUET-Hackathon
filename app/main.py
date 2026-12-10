@@ -35,7 +35,7 @@ app = FastAPI(title="Night Watch")
 app.add_middleware(JsonErrorMiddleware)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])  # HEAD: uptime monitors
 async def health() -> JSONResponse:
     return JSONResponse({"status": "ok"}, status_code=200)
 
