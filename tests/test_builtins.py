@@ -632,7 +632,7 @@ class Oracle:
             decision = max((r["then"]["decision"] for r in matched), key=SEVERITY.__getitem__)
             reasons = []
             for r in matched:
-                if r["then"]["reason"] != "NONE" and r["then"]["reason"] not in reasons:
+                if r["then"]["decision"] == decision and r["then"]["reason"] != "NONE" and r["then"]["reason"] not in reasons:
                     reasons.append(r["then"]["reason"])
             reasons = reasons or ["NONE"]
         else:

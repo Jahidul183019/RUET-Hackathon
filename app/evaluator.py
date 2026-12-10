@@ -9,8 +9,9 @@ Public API (matches app/engine.py):
 
 Combining several matched rules (the documents do not define it; team decision,
 PLAN.md §3): the most severe decision wins (DECLINE > HOLD > APPROVE);
-reason_codes are the matched rules' reasons in evaluation order without
-duplicates, leaving out NONE unless nothing else is left.
+reason_codes are the reasons of the matched rules whose decision is the
+winning one (organiser clarification, 10 Dec 8:31 PM), in evaluation order
+without duplicates, leaving out NONE unless nothing else is left.
 """
 
 from __future__ import annotations
@@ -115,6 +116,8 @@ def evaluate(ctx: Any, ruleset: dict) -> EvalResult:
     decision = max((r["then"]["decision"] for r in matched), key=SEVERITY.__getitem__)
     reasons: list[str] = []
     for r in matched:
+        if r["then"]["decision"] != decision:
+            continue  # only the rules with the winning decision give reasons
         code = r["then"]["reason"]
         if code != "NONE" and code not in reasons:
             reasons.append(code)

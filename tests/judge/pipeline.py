@@ -56,8 +56,8 @@ async def scenario_b(j):
     s = sid("B")
     await j.post(start(s, accounts=((1, 500000), (2, 1000)), rules=ruleset(R_HOLD, R_FRZ, R_CF)))
     first = await j.post(transfer(s, 2, 1, 200000, to="X-1"))
-    j.expect("HOLD + freeze DECLINE -> DECLINE, both reasons in order, FREEZE", first, 200, decision="DECLINE",
-             reason_codes=["MULE_ACTIVITY", "ACCOUNT_TAKEOVER"], matched_rules=["R-1", "R-2"], actions=FREEZE("A-1"),
+    j.expect("HOLD + freeze DECLINE -> DECLINE, only the DECLINE rule's reason, FREEZE", first, 200, decision="DECLINE",
+             reason_codes=["ACCOUNT_TAKEOVER"], matched_rules=["R-1", "R-2"], actions=FREEZE("A-1"),
              balance_after=500000, facts={CF: False})
     j.expect("frozen -> DECLINE ACCOUNT_FROZEN", await j.post(bill(s, 3, 2, 10)), 200,
              decision="DECLINE", reason_codes=["ACCOUNT_FROZEN"], matched_rules=[], actions=[], balance_after=500000)

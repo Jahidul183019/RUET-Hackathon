@@ -175,7 +175,7 @@ A `400` changes no state and does not use its seq. A `422` does use its seq, and
 
 ## Decisions where the spec is silent
 
-1. **Several rules match (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the matched rules' reasons in evaluation order without duplicates, leaving out `NONE` when another reason is present. `matched_rules` lists the matched ids in evaluation order.
+1. **Several rules match (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the reasons of only the matched rules whose decision is the winning one, in evaluation order without duplicates, leaving out `NONE` when another reason is present (confirmed by the organisers, 10 Dec, 8:31 PM). `matched_rules` lists the matched ids in evaluation order.
 2. **Duplicates:** two deliveries are the same event if everything except `received_at` is equal.
 3. **A rule that fails to compile:** it is left out and the rest of the ruleset is used; `422` only if nothing compiled.
 4. **`received_at` earlier than `ts`:** rejected as `400 INVALID_FIELD` (the spec says it is never earlier).

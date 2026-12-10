@@ -124,7 +124,23 @@ def test_combining():
     ]}
     r = evaluate(Ctx(), rs)
     check("combine.decision", r.decision, "DECLINE")
-    check("combine.reasons", r.reason_codes, ["MULE_ACTIVITY", "CARD_TESTING"])
+    check("combine.reasons (winning decision only)", r.reason_codes, ["CARD_TESTING"])
+
+    def rule(i, d, reason):
+        return {"id": i, "priority": 1, "when": {"all": []}, "then": {"decision": d, "reason": reason, "freeze": False}, "stop": False}
+
+    for name, rules, want in [
+        ("reasons: HOLD rule left out under DECLINE",
+         [rule("A", "HOLD", "MULE_ACTIVITY"), rule("B", "DECLINE", "NONE"), rule("C", "DECLINE", "CARD_TESTING")], ("DECLINE", ["CARD_TESTING"])),
+        ("reasons: NONE dropped beside a real reason",
+         [rule("A", "HOLD", "NONE"), rule("B", "HOLD", "MULE_ACTIVITY")], ("HOLD", ["MULE_ACTIVITY"])),
+        ("reasons: winning rules only say NONE",
+         [rule("A", "HOLD", "MULE_ACTIVITY"), rule("B", "DECLINE", "NONE")], ("DECLINE", ["NONE"])),
+        ("reasons: APPROVE loses to HOLD",
+         [rule("A", "APPROVE", "NONE"), rule("B", "HOLD", "SOCIAL_ENGINEERING_SCAM")], ("HOLD", ["SOCIAL_ENGINEERING_SCAM"])),
+    ]:
+        r2 = evaluate(Ctx(), {"default": {"decision": "APPROVE", "reason": "NONE"}, "rules": rules})
+        check(name, (r2.decision, r2.reason_codes, r2.matched_rules), (want[0], want[1], [x["id"] for x in rules]))
     check("combine.matched (stop at C)", r.matched_rules, ["A", "B", "C"])
     check("combine.freeze", r.freeze, True)
     r = evaluate(Ctx(), {"default": {"decision": "HOLD", "reason": "MULE_ACTIVITY"}, "rules": []})

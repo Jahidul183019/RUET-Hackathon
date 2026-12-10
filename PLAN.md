@@ -34,7 +34,7 @@ tests/
 
 ## 3. Decisions we have made where the spec is silent
 
-1. **Several matching rules (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the matched rules' reasons in evaluation order, without duplicates; `NONE` is left out when any other reason is present (`["NONE"]` only when there is nothing else to report, Problem Statement §8.2). Freeze only applies when the final decision is DECLINE. No match: default decision with `[default.reason]`. *(Asked the organisers to confirm.)*
+1. **Several matching rules (none with stop):** the most severe decision wins (DECLINE > HOLD > APPROVE). `reason_codes` lists the reasons of the matched rules whose decision is the winning one, in evaluation order, without duplicates; `NONE` is left out when any other reason is present (`["NONE"]` only when there is nothing else to report, Problem Statement §8.2). Freeze only applies when the final decision is DECLINE. No match: default decision with `[default.reason]`. *(Confirmed by the organisers, 10 Dec, 8:31 PM.)*
 2. **"Same payload" for duplicates:** the whole event compared, except `received_at`.
 3. **Compiler failure:** retry with the fallback providers. If one rule still fails, return ACK with the rules that compiled. Return `422 COMPILATION_FAILED` only if nothing compiled.
 4. **Gap timeout during a burst:** if the night received a request in the last 0.3 s when the gap timeout fires, wait until it has been quiet for 0.3 s, by at most 1.5 s more (a late copy comes at least 4 s after give-up, so it is still answered STALE_SEQ).
