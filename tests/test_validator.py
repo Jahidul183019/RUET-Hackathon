@@ -194,6 +194,34 @@ class ValidationTests(unittest.TestCase):
         item["memo"] = 5
         self.assertEqual("INVALID_FIELD", validate(item)[1])
 
+    def test_blocks_not_listed_for_the_type_are_ignored(self):
+        # Problem Statement §7.3: a field the event type does not list is ignored,
+        # even when another type uses that name.
+        extras = [
+            {"customer": {"id": "C-1"}}, {"merchant": {"id": "M-1"}},
+            {"counterparty": {"account_id": "X"}}, {"beneficiary": {}},
+            {"config": {"accounts": "nope"}}, {"memo": 5},
+        ]
+        for event_type in ("SESSION_END", "ANALYST_VERDICT", "RULES_UPDATE"):
+            for extra in extras:
+                item = {**event(event_type), **extra}
+                with self.subTest(event_type=event_type, extra=extra):
+                    self.assertIsNone(validate(item)[1])
+        for event_type, extra in [("LOGIN", {"merchant": {"id": "M-1"}}),
+                                  ("BILL_PAY", {"counterparty": {}}),
+                                  ("BILL_PAY", {"memo": 5}),
+                                  ("TRANSFER", {"merchant": {}})]:
+            item = {**event(event_type), **extra}
+            with self.subTest(event_type=event_type, extra=extra):
+                self.assertIsNone(validate(item)[1])
+        # Listed blocks are still checked.
+        item = event("CARD_TXN")
+        del item["merchant"]["id"]
+        self.assertEqual("MISSING_FIELD", validate(item)[1])
+        item = event("MFS_CASHOUT")
+        item["memo"] = 5
+        self.assertEqual("INVALID_FIELD", validate(item)[1])
+
     def test_unknown_type_and_state_dependent_session_account_checks(self):
         item = event("LOGIN")
         item["type"] = "NOT_A_TYPE"

@@ -87,6 +87,7 @@ AGE_BANDS = {"18-25", "26-35", "36-45", "46-59", "60+"}
 RAILS = {"NPSB", "BEFTN", "RTGS", "INTERNAL"}
 ENTRY_MODES = {"ONLINE", "POS"}
 VERDICTS = {"FRAUD", "LEGIT"}
+MEMO_TYPES = {"TRANSFER", "MFS_CASHOUT"}
 MONEY_TYPES = {"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY", "SALARY_CREDIT", "REMITTANCE_IN"}
 TIMESTAMP_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+06:00\Z")
 DATE_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
@@ -126,20 +127,24 @@ def _has_missing_required(event: dict[str, Any], event_type: str) -> bool:
         if key not in event or event[key] is None:
             return True
 
-    customer = event.get("customer")
-    if _missing_object_fields(customer, CUSTOMER_FIELDS):
+    # Nested blocks are checked only on the event types that list them
+    # (Problem Statement §7.3); on any other type they are unknown fields and
+    # are ignored, like any field the type does not list.
+    listed = EVENT_FIELDS[event_type]
+    if "customer" in listed and _missing_object_fields(event.get("customer"), CUSTOMER_FIELDS):
         return True
     counterparty = event.get("counterparty")
-    if _missing_object_fields(counterparty, COUNTERPARTY_FIELDS) or (
-        isinstance(counterparty, dict) and "first_seen" not in counterparty
+    if "counterparty" in listed and (
+        _missing_object_fields(counterparty, COUNTERPARTY_FIELDS)
+        or (isinstance(counterparty, dict) and "first_seen" not in counterparty)
     ):
         return True
-    if _missing_object_fields(event.get("beneficiary"), BENEFICIARY_FIELDS):
+    if "beneficiary" in listed and _missing_object_fields(event.get("beneficiary"), BENEFICIARY_FIELDS):
         return True
-    if _missing_object_fields(event.get("merchant"), MERCHANT_FIELDS):
+    if "merchant" in listed and _missing_object_fields(event.get("merchant"), MERCHANT_FIELDS):
         return True
 
-    config = event.get("config")
+    config = event.get("config") if "config" in listed else None
     if _missing_object_fields(config, CONFIG_FIELDS):
         return True
     if isinstance(config, dict) and isinstance(config.get("accounts"), list):
@@ -225,7 +230,8 @@ def _valid_event_fields(event: dict[str, Any], event_type: str) -> bool:
             return False
         if not _matches_kind(config.get("accounts"), "accounts") or not isinstance(config.get("rules"), dict):
             return False
-    if "memo" in event and event["memo"] is not None and not isinstance(event["memo"], str):
+    # memo is listed (optional, string or null) only on TRANSFER and MFS_CASHOUT.
+    if event_type in MEMO_TYPES and event.get("memo") is not None and not isinstance(event["memo"], str):
         return False
     return True
 

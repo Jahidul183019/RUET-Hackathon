@@ -244,6 +244,19 @@ def _check_condition(c: Any, depth: int = 1) -> dict:
     return {"fact": fact, "op": op, "value": value}
 
 
+def _has_empty_list(c: dict) -> bool:
+    """True if the condition has an empty all/any group or an empty value list."""
+    if "all" in c or "any" in c:
+        children = c.get("all", c.get("any"))
+        return not children or any(_has_empty_list(x) for x in children)
+    if "not" in c:
+        return _has_empty_list(c["not"])
+    return isinstance(c.get("value"), list) and not c["value"]
+
+
+_EMPTY_LIST_WORDS = re.compile(r"\bempty\s+(list|group|set)\b", re.IGNORECASE)
+
+
 def check_compiled(raw: str, text: str) -> dict:
     """Parse and check one model answer. Returns {"when", "then", "stop"}."""
     try:
@@ -254,6 +267,12 @@ def check_compiled(raw: str, text: str) -> dict:
         raise InvalidCompile("missing 'when'")
 
     when = _check_condition(data["when"])
+    # An empty group or list changes the meaning completely (an empty all is
+    # always true). The desk always says one explicitly ("an empty list ...",
+    # Rule Language §1.7), so without those words it is a model mistake: reject
+    # it and let the next model answer.
+    if _has_empty_list(when) and not _EMPTY_LIST_WORDS.search(text):
+        raise InvalidCompile("empty group or list, but the text names none")
     then = data.get("then") or {}
     outcome = outcome_from_text(text)
 
