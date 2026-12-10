@@ -56,6 +56,24 @@ Validate → Sequence → Credit / Frozen / Funds → Rules (LLM-compiled) → H
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart LR
+    G(["Grader<br/>POST /decide"]) --> M["main.py<br/>raw JSON body<br/>7.5 s safety timeout"]
+    M --> V["validator.py<br/>schema · types · enums"]
+    V -->|valid| S["sequencer.py<br/>one queue per night<br/>order · duplicates · gaps"]
+    V -->|invalid| X(["400 / 409<br/>error"])
+    S -->|stale, mismatch,<br/>unknown session| X
+    S -->|in seq order| E["engine.py<br/>7-step money pipeline<br/>ledger · holds · freeze"]
+    E <-->|facts, rules| R["features.py + evaluator.py<br/>history → facts → decision"]
+    E -->|SESSION_START<br/>RULES_UPDATE| C["compiler.py<br/>English → checked rule<br/>cached"]
+    C <--> L[("LLMs<br/>gpt-5.6-sol · gpt-4.1<br/>Gemini · Groq")]
+    E --> A(["200 / 422 answer<br/>stored under its seq"])
+```
+
+One process holds every night in memory. Each night has its own queue, lock and worker task, so events run strictly in seq order. The LLM is used only to turn English rules into compiled rules, and every answer it gives is checked in code; all facts, features, decisions and money movements are computed in plain Python. Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
 ## Why it's different
 
 - **The LLM translates, the code decides.** The model only turns an English rule into a compiled rule. Every answer is checked in code against the keyword table, the operator list and the published enums. Decision, reason, freeze and stop are also read from the fixed outcome words and override the model when unambiguous. Facts and features are computed and evaluated in plain Python, never by the model.
@@ -248,6 +266,7 @@ python -m tests.torture https://night-watch-3mc4.onrender.com --nights 2
 
 - **State is in memory.** A restart of the instance loses the nights in progress. There is one worker by design, so all state stays in one process.
 - **Free hosting.** Render's free plan sleeps after 15 idle minutes; the UptimeRobot ping keeps it awake. A platform restart would still reset in-memory state.
+- **Burst size on the free instance.** Bursts of 30 and 60 simultaneous requests pass every check (the spec's rush is about 30). At 120 simultaneous requests the free instance's 0.1 CPU holds some requests for several seconds before they reach the service, so an event can arrive after its gap wait and be answered `STALE_SEQ`. A larger instance would remove this; the code needs no change.
 - **LLM translation is checked, not proven.** The code rejects malformed or out-of-vocabulary answers, but a well-formed answer with a wrong threshold or operator would pass the checks. The live differential test above is our evidence that the translations are right.
 - **A failed rule text is not retried for 20 s.** If a compile fails (for example, every provider timed out), the same text is not compiled again within 20 s, including by another night.
 - **`explanation`** is a readable summary and is not scored.

@@ -7,18 +7,19 @@ How the service is built: the modules, how one request flows through them, how a
 One Python process (FastAPI on Uvicorn, one worker, asyncio) holds every night in memory. A request passes through four layers. Only the compiler talks to an LLM, and only for SESSION_START and RULES_UPDATE.
 
 ```mermaid
-flowchart TD
-    G[Grader] -->|POST /decide| M[main.py<br>raw body, 7.5 s safety timeout]
-    M --> V[validator.py<br>shape, types, enums, timestamps]
-    V -->|400| G
-    V --> S[sequencer.py<br>one Session per night:<br>order, duplicates, gap timeout]
-    S -->|400 UNKNOWN_SESSION / UNKNOWN_ACCOUNT<br>409 STALE_SEQ / PAYLOAD_MISMATCH| G
-    S -->|pump task, in seq order| E[engine.py<br>NightState: 7-step pipeline,<br>ledger, holds, freezes, verdicts]
-    E --> F[features.py<br>built-in facts and f.* features]
-    E --> R[evaluator.py<br>compiled rules to decision]
-    E -->|SESSION_START, RULES_UPDATE| C[compiler.py<br>English to compiled rule]
-    C --> L[(OpenAI, Gemini, Groq)]
-    E -->|200 / 422 answer, stored under its seq| G
+flowchart LR
+    G(["Grader<br/>POST /decide"]) --> M["main.py<br/>raw JSON body<br/>7.5 s safety timeout"]
+    M --> V["validator.py<br/>shape · types<br/>enums · timestamps"]
+    V -->|valid| S["sequencer.py<br/>one Session per night<br/>order · duplicates · gaps"]
+    V -->|invalid| X(["400 / 409<br/>error"])
+    S -->|"stale, mismatch,<br/>unknown session/account"| X
+    S -->|pump task,<br/>in seq order| E["engine.py<br/>NightState<br/>7-step pipeline · ledger<br/>holds · freezes · verdicts"]
+    E --> F["features.py<br/>built-in facts<br/>f.* features"]
+    F --> R["evaluator.py<br/>compiled rules<br/>→ decision"]
+    R --> E
+    E -->|SESSION_START<br/>RULES_UPDATE| C["compiler.py<br/>English → checked rule<br/>cached"]
+    C <--> L[("LLMs<br/>gpt-5.6-sol · gpt-4.1<br/>Gemini · Groq")]
+    E --> A(["200 / 422 answer<br/>stored under its seq"])
 ```
 
 | Module | Owns | Never does |
