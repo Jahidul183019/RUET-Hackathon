@@ -216,6 +216,102 @@ async def engine_error():
         f"{dt:.2f}s")
 
 
+def at(e, hh, mm):
+    """Set an event's time to 2026-12-10 hh:mm (hh may be 24 -> next day 00)."""
+    day, hh = ("2026-12-11", 0) if hh == 24 else ("2026-12-10", hh)
+    t = f"{day}T{hh:02d}:{mm:02d}:00+06:00"
+    return dict(e, ts=t, received_at=t)
+
+
+async def freeze_flow():
+    def decline_freeze(ctx, rs):
+        return EvalResult("DECLINE", ["ACCOUNT_TAKEOVER"], ["R9"], freeze=True)
+
+    m = mgr(decline_freeze)
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    _, b = await m.handle(tr(2))
+    rep("DECLINE with freeze -> FREEZE action, no debit",
+        b["actions"] == [{"type": "FREEZE", "account_id": "A-1"}] and b["balance_after"] == 100000)
+    _, b = await m.handle(tr(3))
+    rep("frozen account -> DECLINE [ACCOUNT_FROZEN], empty rules/actions/facts",
+        (b["decision"], b["reason_codes"], b["matched_rules"], b["actions"], b["facts"])
+        == ("DECLINE", ["ACCOUNT_FROZEN"], [], [], {}))
+    _, b = await m.handle(ev(4, "SALARY_CREDIT", customer=CUST, account_id="A-1", amount=500, source="X"))
+    rep("money in is credited even into a frozen account",
+        (b["decision"], b["reason_codes"], b["balance_after"]) == ("APPROVE", ["NONE"], 100500))
+
+
+async def insufficient_funds():
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg(bal=500)))
+    _, b = await m.handle(tr(2, amt=501))
+    rep("amount above available -> DECLINE [INSUFFICIENT_FUNDS], facts {}",
+        (b["decision"], b["reason_codes"], b["balance_after"], b["facts"]) == ("DECLINE", ["INSUFFICIENT_FUNDS"], 500, {}))
+
+
+async def internal_approve():
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    await m.handle(tr(2, amt=2500, rail="INTERNAL", cp="A-2"))
+    n = m.sessions["S"].night
+    rep("approved INTERNAL transfer credits the receiver at once",
+        (n.accounts["A-1"].available, n.accounts["A-2"].available) == (97500, 2500))
+
+
+async def hold_capacity_hours():
+    m = mgr(hold)
+    await m.handle(ev(1, "SESSION_START", config=cfg(cap=1)))
+    r = [await m.handle(at(tr(2), 22, 10)), await m.handle(at(tr(3), 22, 59)),
+         await m.handle(at(tr(4), 23, 0)), await m.handle(at(tr(5), 23, 59)), await m.handle(at(tr(6), 24, 0))]
+    got = [b["decision"] for _, b in r]
+    rep("hold capacity per Dhaka hour, resets at the hour and at midnight",
+        got == ["HOLD", "APPROVE", "HOLD", "APPROVE", "HOLD"], str(got))
+    await m.handle(at(ev(7, "ANALYST_VERDICT", ref_seq=6, verdict="FRAUD"), 24, 1))
+    _, b = await m.handle(at(tr(8), 24, 2))
+    rep("capacity does not come back after a verdict", b["decision"] == "APPROVE" and b["reason_codes"] == ["HOLD_CAPACITY_EXCEEDED"])
+
+
+async def verdict_no_effect():
+    m = mgr()
+    await m.handle(ev(1, "SESSION_START", config=cfg()))
+    await m.handle(tr(2, amt=1000))  # APPROVE, not a hold
+    n = m.sessions["S"].night
+    s1 = await m.handle(ev(3, "ANALYST_VERDICT", ref_seq=2, verdict="FRAUD"))      # not a hold
+    s2 = await m.handle(ev(4, "ANALYST_VERDICT", ref_seq=99, verdict="LEGIT"))     # future / unknown
+    s3 = await m.handle(ev(5, "ANALYST_VERDICT", ref_seq=3, verdict="LEGIT"))      # non-money event
+    ack = (200, {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []})
+    rep("verdicts on non-holds move no money, answer ACK, FRAUD still marks payee",
+        s1 == s2 == s3 == ack and n.accounts["A-1"].available == 99000 and "X-1" in n.confirmed_fraud)
+    m2 = mgr(hold)
+    await m2.handle(ev(1, "SESSION_START", config=cfg(cap=5)))
+    await m2.handle(tr(2, amt=1000))
+    await m2.handle(ev(3, "ANALYST_VERDICT", ref_seq=2, verdict="FRAUD"))
+    await m2.handle(ev(4, "ANALYST_VERDICT", ref_seq=2, verdict="FRAUD"))
+    rep("repeated verdict changes nothing more", m2.sessions["S"].night.accounts["A-1"].available == 100000)
+
+
+async def duplicate_during_compile():
+    async def slow(r):
+        await asyncio.sleep(0.8)
+        return {"default": r["default"], "rules": []}
+
+    m = mgr(compf=slow)
+    first = asyncio.create_task(m.handle(ev(1, "SESSION_START", config=cfg())))
+    await asyncio.sleep(0.3)
+    dup = await m.handle(ev(1, "SESSION_START", config=cfg()))
+    rep("duplicate arriving during compile waits for the same answer", dup == await first and dup[0] == 200)
+
+    from app.compiler import CompilationFailed
+
+    async def fail(r):
+        raise CompilationFailed("x")
+
+    m2 = mgr(compf=fail)
+    a = await m2.handle(ev(1, "SESSION_START", config=cfg()))
+    b = await m2.handle(ev(1, "SESSION_START", config=cfg()))
+    rep("422 uses its seq and a duplicate gets the same 422", a == b == (422, {"error": "COMPILATION_FAILED"}))
+
+
 async def night0():
     from app import compiler
 
@@ -245,7 +341,8 @@ async def night0():
 
 async def main():
     cases = [hold_capacity, compile_failure, missing_envelope, gap_timer_reset, cancelled_request, invalid_start,
-             rush, drop_and_stale, duplicates, isolation, verdicts, engine_error]
+             rush, drop_and_stale, duplicates, isolation, verdicts, engine_error, freeze_flow, insufficient_funds,
+             internal_approve, hold_capacity_hours, verdict_no_effect, duplicate_during_compile]
     if "--llm" in sys.argv:
         import tests.test_compiler  # noqa: F401  loads .env.local
         cases.append(night0)

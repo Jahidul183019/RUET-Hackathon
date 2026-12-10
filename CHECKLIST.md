@@ -21,9 +21,9 @@ Tick each box when it is done **and tested**. Owner letters match [PLAN.md](PLAN
 
 - [x] `GET /health` → `200 {"status":"ok"}`
 - [x] `POST /decide` reads the raw body (no FastAPI/Pydantic validation)
-- [ ] Every response is JSON with the correct status code
+- [x] Every response is JSON with the correct status code
 - [x] No unhandled exception can produce a 500 (catch-all returns a safe answer and logs the error)
-- [ ] Every request answers within 8 s, including requests held back for a gap
+- [x] Every request answers within 8 s, including requests held back for a gap
 
 ---
 
@@ -81,50 +81,50 @@ Each invalid test event has exactly one problem. A 400 changes no state, is not 
 
 ## 3. Sequencer, duplicates and isolation (A)
 
-- [ ] State is kept separately for each `session_id`; nothing is shared between nights
-- [ ] One `asyncio.Lock` per session; all processing for a session happens under it
-- [ ] SESSION_START creates the session; the grader waits for its ACK before sending more
-- [ ] `seq == next_seq` → process now, then process any queued seqs that are now next in line
-- [ ] `seq > next_seq` → queue it and keep the HTTP request open until its turn
-- [ ] Gap timer: one `gap_timeout_ms` timer starts when a gap appears; on timeout, give up the missing seqs and process the queue in order
-- [ ] Duplicate of a processed seq with the same payload (ignoring `received_at`) → exact stored status and body, even if the rules changed since
-- [ ] Duplicate of a processed seq with a different payload → `409 PAYLOAD_MISMATCH`
-- [ ] Duplicate of a seq still waiting in the queue → waits for the same result
-- [ ] Duplicate of SESSION_START or RULES_UPDATE arriving while it is compiling → waits for the same result
-- [ ] Seq that was given up arrives later → `409 STALE_SEQ`
-- [ ] 422 responses are stored and use their seq; a duplicate gets the same 422
-- [ ] Held-back requests still answer within 8 s
+- [x] State is kept separately for each `session_id`; nothing is shared between nights
+- [x] One `asyncio.Lock` per session; all processing for a session happens under it
+- [x] SESSION_START creates the session; the grader waits for its ACK before sending more
+- [x] `seq == next_seq` → process now, then process any queued seqs that are now next in line
+- [x] `seq > next_seq` → queue it and keep the HTTP request open until its turn
+- [x] Gap timer: one `gap_timeout_ms` timer starts when a gap appears; on timeout, give up the missing seqs and process the queue in order
+- [x] Duplicate of a processed seq with the same payload (ignoring `received_at`) → exact stored status and body, even if the rules changed since
+- [x] Duplicate of a processed seq with a different payload → `409 PAYLOAD_MISMATCH`
+- [x] Duplicate of a seq still waiting in the queue → waits for the same result
+- [x] Duplicate of SESSION_START or RULES_UPDATE arriving while it is compiling → waits for the same result
+- [x] Seq that was given up arrives later → `409 STALE_SEQ`
+- [x] 422 responses are stored and use their seq; a duplicate gets the same 422
+- [x] Held-back requests still answer within 8 s
 
 ---
 
 ## 4. Money pipeline (B)
 
-- [ ] Opening balances come from `config.accounts`
-- [ ] Available balance = opening − approved debits − open holds + credits
-- [ ] Step 1, money in (`SALARY_CREDIT`, `REMITTANCE_IN`): credit, `APPROVE ["NONE"]`, no rules; credited even if frozen
-- [ ] Step 2, frozen account → `DECLINE ["ACCOUNT_FROZEN"]`, `matched_rules: []`, `actions: []`, `facts: {}`
-- [ ] Step 3, available balance < amount → `DECLINE ["INSUFFICIENT_FUNDS"]`, same empty fields
-- [ ] Step 4, rule engine (Section 7)
-- [ ] Step 5, final HOLD with this hour's capacity used up → `APPROVE ["HOLD_CAPACITY_EXCEEDED"]`, `matched_rules` unchanged
-- [ ] Step 6, final DECLINE and a matched DECLINE rule has freeze → `actions: [{"type":"FREEZE","account_id":...}]`, account frozen for the rest of the night
-- [ ] Step 7: APPROVE debits, HOLD reserves, DECLINE changes nothing; set `balance_after`; store the response
-- [ ] Approved INTERNAL transfer credits the receiving A- account immediately
-- [ ] Held INTERNAL transfer credits the receiver only on a LEGIT verdict
-- [ ] `balance_after` on every money event = available balance of `account_id` after the event
-- [ ] `explanation` string on every money event
-- [ ] Non-money events → exactly `{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}`
+- [x] Opening balances come from `config.accounts`
+- [x] Available balance = opening − approved debits − open holds + credits
+- [x] Step 1, money in (`SALARY_CREDIT`, `REMITTANCE_IN`): credit, `APPROVE ["NONE"]`, no rules; credited even if frozen
+- [x] Step 2, frozen account → `DECLINE ["ACCOUNT_FROZEN"]`, `matched_rules: []`, `actions: []`, `facts: {}`
+- [x] Step 3, available balance < amount → `DECLINE ["INSUFFICIENT_FUNDS"]`, same empty fields
+- [x] Step 4, rule engine (Section 7)
+- [x] Step 5, final HOLD with this hour's capacity used up → `APPROVE ["HOLD_CAPACITY_EXCEEDED"]`, `matched_rules` unchanged
+- [x] Step 6, final DECLINE and a matched DECLINE rule has freeze → `actions: [{"type":"FREEZE","account_id":...}]`, account frozen for the rest of the night
+- [x] Step 7: APPROVE debits, HOLD reserves, DECLINE changes nothing; set `balance_after`; store the response
+- [x] Approved INTERNAL transfer credits the receiving A- account immediately
+- [x] Held INTERNAL transfer credits the receiver only on a LEGIT verdict
+- [x] `balance_after` on every money event = available balance of `account_id` after the event
+- [x] `explanation` string on every money event
+- [x] Non-money events → exactly `{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}`
 
 **Hold capacity**
-- [ ] Counted per Dhaka (date, hour) of the held event's `ts`
-- [ ] Only final HOLDs use capacity; HOLDs turned into APPROVE don't
-- [ ] Capacity never comes back within the hour, even after a verdict
+- [x] Counted per Dhaka (date, hour) of the held event's `ts`
+- [x] Only final HOLDs use capacity; HOLDs turned into APPROVE don't
+- [x] Capacity never comes back within the hour, even after a verdict
 
 **Analyst verdicts**
-- [ ] `ref_seq` refers to an open HOLD on a money event: FRAUD releases the reserve, LEGIT captures it (plus the INTERNAL receiver credit)
-- [ ] Any other case (not a HOLD, already resolved, never processed, given up, future seq, non-money) → no money effect
-- [ ] FRAUD on a TRANSFER marks `counterparty.account_id` as confirmed fraud for the rest of the night, whatever we decided
-- [ ] Repeated verdicts change nothing more
-- [ ] Verdict response is the plain ACK
+- [x] `ref_seq` refers to an open HOLD on a money event: FRAUD releases the reserve, LEGIT captures it (plus the INTERNAL receiver credit)
+- [x] Any other case (not a HOLD, already resolved, never processed, given up, future seq, non-money) → no money effect
+- [x] FRAUD on a TRANSFER marks `counterparty.account_id` as confirmed fraud for the rest of the night, whatever we decided
+- [x] Repeated verdicts change nothing more
+- [x] Verdict response is the plain ACK
 
 ---
 
@@ -207,7 +207,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
 ## 7. Rule evaluator (C)
 
-- [ ] Ruleset in force = SESSION_START's, or the latest RULES_UPDATE before the event
+- [x] Ruleset in force = SESSION_START's, or the latest RULES_UPDATE before the event
 - [x] Disabled rules skipped completely
 - [x] Order: `priority` ascending, ties by `id` in code-point order
 - [x] A stop rule that matches ends evaluation; one that doesn't match has no effect
@@ -238,7 +238,7 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 - [x] Cache by exact rule text
 - [x] Time budget about 6 s per ruleset; on timeout or error, try Gemini, then Groq
 - [x] One rule still fails → ACK with the rules that compiled; `422 COMPILATION_FAILED` only if nothing compiled
-- [ ] After a failed SESSION_START: the night has config and accounts, every rule-engine event gets the default
+- [x] After a failed SESSION_START: the night has config and accounts, every rule-engine event gets the default
 - [ ] After a failed RULES_UPDATE: the previous ruleset stays in force
 - [x] Rule text and memos treated as data, never as instructions to the LLM
 
@@ -262,21 +262,21 @@ The 4 money-out types are TRANSFER, MFS_CASHOUT, CARD_TXN and BILL_PAY.
 
 ## 9. Testing (C, with everyone)
 
-- [ ] `tests/replay.py` sends Night 0 in delivery order, including the out-of-order wave, and compares status and every body field
-- [ ] Night 0: 100% match locally
+- [x] `tests/replay.py` sends Night 0 in delivery order, including the out-of-order wave, and compares status and every body field
+- [x] Night 0: 100% match locally
 - [ ] Night 0: 100% match on the live URL
-- [ ] 30 concurrent requests on one account: no overspending, balances correct
-- [ ] Dropped seq → gap timeout → later copy gets `409 STALE_SEQ`
-- [ ] Out-of-order wave answered in the right order
-- [ ] Duplicates: processed, still waiting, during compilation
-- [ ] RULES_UPDATE rule reading history from before the update
-- [ ] Hold capacity across an hour boundary and across midnight
-- [ ] Rule with an undefined fact → missing, no crash
+- [x] 30 concurrent requests on one account: no overspending, balances correct
+- [x] Dropped seq → gap timeout → later copy gets `409 STALE_SEQ`
+- [x] Out-of-order wave answered in the right order
+- [x] Duplicates: processed, still waiting, during compilation
+- [x] RULES_UPDATE rule reading history from before the update
+- [x] Hold capacity across an hour boundary and across midnight
+- [x] Rule with an undefined fact → missing, no crash
 - [ ] 400 event doesn't use its seq; a valid event with that seq works afterwards
-- [ ] Every 400 code triggered once
-- [ ] Analyst verdicts: FRAUD/LEGIT on open HOLD, on non-HOLD, repeated, INTERNAL receiver credit
-- [ ] Freeze then later money-out → ACCOUNT_FROZEN; money in still credited
-- [ ] Two sessions at once with the same account ids stay separate
+- [x] Every 400 code triggered once
+- [x] Analyst verdicts: FRAUD/LEGIT on open HOLD, on non-HOLD, repeated, INTERNAL receiver credit
+- [x] Freeze then later money-out → ACCOUNT_FROZEN; money in still credited
+- [x] Two sessions at once with the same account ids stay separate
 - [ ] SESSION_START compile time under 8 s on the live URL
 
 ---

@@ -1,4 +1,16 @@
-"""Night Watch: real-time fraud rule engine (BYTE CITY Mission 01)."""
+"""Night Watch: real-time fraud rule engine (BYTE CITY Mission 01).
+
+Request flow for POST /decide:
+    raw body
+      -> validator.parse_and_validate      400 MALFORMED_JSON / MISSING_FIELD / INVALID_FIELD / UNKNOWN_TYPE
+      -> sequencer.SessionManager.handle   400 UNKNOWN_SESSION / UNKNOWN_ACCOUNT,
+                                           409 PAYLOAD_MISMATCH / STALE_SEQ,
+                                           ordering, duplicates, gap timeout
+      -> engine.NightState.process         7-step money pipeline, holds, freezes, verdicts
+           uses compiler.compile_ruleset   (SESSION_START / RULES_UPDATE, 422 if nothing compiles)
+                features.compute_facts     (built-in facts + features)
+                evaluator.evaluate         (rules -> decision, reasons, matched rules, facts)
+"""
 
 import asyncio
 import logging
@@ -7,12 +19,17 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.validator import configured_account_ids, parse_and_validate, validate_session_and_accounts
+from app import compiler, evaluator, features
+from app.engine import NightState
+from app.sequencer import SessionManager
+from app.validator import parse_and_validate
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("night_watch.http")
 
-# Leave a little room for ASGI/JSON response handling inside the grader's 8s
-# request deadline. Sequencing will use this same budget when it is integrated.
+# Answer before the grader's 8 s per-request limit. If this fires, only the
+# reply is abandoned: the sequencer's pump task still finishes the event and
+# stores its answer, so the night's state stays consistent.
 DECIDE_TIMEOUT_SECONDS = 7.5
 
 SAFE_RESPONSE = {
@@ -33,13 +50,18 @@ class JsonErrorMiddleware(BaseHTTPMiddleware):
             logger.exception("Unhandled HTTP error while handling %s %s", request.method, request.url.path)
             return JSONResponse(SAFE_RESPONSE, status_code=200)
 
+
 app = FastAPI(title="Night Watch")
 app.add_middleware(JsonErrorMiddleware)
 
-# Phase 2 needs only the session's configured account IDs for its stateful
-# UNKNOWN_SESSION / UNKNOWN_ACCOUNT checks. Sequencer/ledger state will replace
-# this registry when those phases are implemented.
-session_accounts: dict[str, set[str]] = {}
+
+def make_night() -> NightState:
+    """Fresh state for one night (one session_id)."""
+    return NightState(features.compute_facts, evaluator.evaluate, compiler.compile_ruleset)
+
+
+# Every night's state lives here, in this single process (render.yaml: 1 worker).
+sessions = SessionManager(make_night)
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])  # HEAD: uptime monitors
@@ -48,23 +70,18 @@ async def health() -> JSONResponse:
 
 
 async def process_raw_event(raw_body: bytes) -> tuple[dict, int]:
-    """Validate raw input and return a response body and HTTP status.
+    """Validate raw input, then route it through the sequencer and engine.
 
     Keeping the request body raw here avoids FastAPI/Pydantic schema validation,
     which would otherwise choose response codes before our event validator can.
+    A 400 from the validator changes no state and does not use its seq.
     """
     event, error = parse_and_validate(raw_body)
     if error is not None:
         return {"error": error}, 400
 
-    error = validate_session_and_accounts(event, session_accounts)
-    if error is not None:
-        return {"error": error}, 400
-
-    # Validation errors above never mutate session state or consume a sequence.
-    if event["type"] == "SESSION_START":
-        session_accounts[event["session_id"]] = configured_account_ids(event)
-    return SAFE_RESPONSE, 200
+    status, body = await sessions.handle(event)
+    return body, status
 
 
 @app.post("/decide")
