@@ -167,6 +167,7 @@ The problem statement, the rule language and the Night 0 practice file are by th
 - Md. Jahidul Islam ([@Jahidul183019](https://github.com/Jahidul183019)), team lead: rule compiler, features, evaluator, integration and deployment
 - [@Sajid-Z](https://github.com/Sajid-Z): HTTP layer and validation
 - [@Ir-Rafi](https://github.com/Ir-Rafi): sequencer and money engine
+- Swarlok Samadder: testing
 
 ## License
 
