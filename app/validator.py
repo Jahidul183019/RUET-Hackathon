@@ -240,7 +240,8 @@ def parse_and_validate(raw_body: bytes) -> tuple[dict[str, Any] | None, str | No
     """Parse JSON and validate event shape; return (event, error_code)."""
     try:
         event = json.loads(raw_body, parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("invalid JSON constant")))
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, RecursionError):
+        # RecursionError: JSON nested too deeply to parse is treated as malformed.
         return None, "MALFORMED_JSON"
     if not isinstance(event, dict):
         return None, "MALFORMED_JSON"

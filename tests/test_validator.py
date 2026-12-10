@@ -79,6 +79,10 @@ class ValidationTests(unittest.TestCase):
                 self.assertIsNone(error)
                 self.assertEqual(event_type, parsed["type"])
 
+    def test_too_deeply_nested_json_is_malformed(self):
+        self.assertEqual((None, "MALFORMED_JSON"), parse_and_validate(b"[" * 100000 + b"]" * 100000))
+        self.assertEqual((None, "MALFORMED_JSON"), parse_and_validate(b'{"a":' + b"{\"b\":" * 100000 + b"1" + b"}" * 100001))
+
     def test_malformed_json_and_non_object_roots(self):
         for body in (b"{", b"[]", b"null", b"1", b"\xff", b'{"x":NaN}'):
             with self.subTest(body=body):
